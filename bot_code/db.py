@@ -41,6 +41,8 @@ class Departure(Base):
     destination: Mapped[str | None] = mapped_column(Text, nullable=True)
     route_summary: Mapped[str | None] = mapped_column(Text, nullable=True)  # останній затверджений маршрут
     start_time: Mapped[str | None] = mapped_column(String(5), nullable=True)  # виїзд із дому
+    # Свій маршрут адміна (JSON): {"order": [id броні], "via": ["Metz"], "tolls": "auto|allow|avoid"}
+    route_prefs: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     bookings: Mapped[list[Booking]] = relationship(back_populates="departure", lazy="selectin")
     __table_args__ = (UniqueConstraint("trip_id", "date", name="uq_trip_date"),)

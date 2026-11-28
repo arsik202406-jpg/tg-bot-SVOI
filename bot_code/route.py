@@ -56,11 +56,21 @@ class Plan:
     home: str = ""
     destination: str = ""
     warnings: list[str] = field(default_factory=list)
+    variant: str = "auto"             # tolls / notolls / auto (OSM)
+    distance_km: float = 0
+    toll_text: str = ""               # «≈ 38 €» або «немає»
+    toll_eur: float = 0
+    fuel_eur: float = 0
+    alternative: dict | None = None   # короткий підсумок іншого варіанта
+    via: list[str] = field(default_factory=list)
+    fixed_order: bool = False
 
     @property
     def maps_url(self) -> str:
         params = {"api": "1", "origin": self.home, "destination": self.destination, "travelmode": "driving",
-                  "waypoints": "|".join(s.address for s in self.stops)}
+                  "waypoints": "|".join([*(s.address for s in self.stops), *self.via])}
+        if self.variant == "notolls":
+            params["avoid"] = "tolls"
         return "https://www.google.com/maps/dir/?" + urlencode(params, quote_via=quote)
 
     @property
@@ -103,22 +113,35 @@ def schedule(stops: list[Stop], legs_min: list[int], arrive: datetime, provider:
 
 # ---------- Google Routes API ----------
 
-async def _google(home: str, stops: list[Stop], destination: str, depart: datetime) -> tuple[list[int], list[int]]:
-    """Повертає (порядок зупинок, хвилини кожної ділянки)."""
+def _money(m: dict) -> float:
+    return int(m.get("units", 0) or 0) + (m.get("nanos", 0) or 0) / 1e9
+
+
+async def _google(home: str, stops: list[Stop], destination: str, depart: datetime, *, optimize: bool = True,
+                  avoid_tolls: bool = False, via: list[str] | None = None, optimal: bool = False) -> dict:
+    """Один запит до Google Routes. Повертає order, legs (хв), km, tolls ({валюта: сума}), minutes."""
+    intermediates = [{"address": clean_query(s.address)} for s in stops]
+    intermediates += [{"address": clean_query(v), "via": True} for v in (via or [])]
     body = {
         "origin": {"address": clean_query(home)},
         "destination": {"address": clean_query(destination)},
-        "intermediates": [{"address": clean_query(s.address)} for s in stops],
+        "intermediates": intermediates,
         "travelMode": "DRIVE",
-        "routingPreference": "TRAFFIC_AWARE",
-        "optimizeWaypointOrder": True,
+        "routingPreference": "TRAFFIC_AWARE_OPTIMAL" if optimal else "TRAFFIC_AWARE",
         "departureTime": depart.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "extraComputations": ["TOLLS"],
+        "routeModifiers": {"avoidTolls": avoid_tolls, "vehicleInfo": {"emissionType": "DIESEL"}},
         "languageCode": "uk",
         "units": "METRIC",
     }
+    if optimal:
+        body["trafficModel"] = settings.TRAFFIC_MODEL  # прогноз ранкових заторів
+    elif optimize and stops and not via:
+        body["optimizeWaypointOrder"] = True
     headers = {
         "X-Goog-Api-Key": settings.GOOGLE_MAPS_API_KEY,
-        "X-Goog-FieldMask": "routes.optimizedIntermediateWaypointIndex,routes.legs.duration",
+        "X-Goog-FieldMask": ("routes.optimizedIntermediateWaypointIndex,routes.legs.duration,routes.distanceMeters,"
+                             "routes.duration,routes.travelAdvisory.tollInfo"),
         "Content-Type": "application/json",
     }
     async with aiohttp.ClientSession() as http:
@@ -130,10 +153,14 @@ async def _google(home: str, stops: list[Stop], destination: str, depart: dateti
         raise RouteError(f"Google Maps: {msg}")
     route = data["routes"][0]
     order = route.get("optimizedIntermediateWaypointIndex") or list(range(len(stops)))
-    if order == [-1]:
+    if order == [-1] or len(order) != len(stops):
         order = list(range(len(stops)))
     legs = [max(1, round(int(str(leg.get("duration", "0s")).rstrip("s") or 0) / 60)) for leg in route.get("legs", [])]
-    return order, legs
+    tolls: dict[str, float] = {}
+    for m in ((route.get("travelAdvisory") or {}).get("tollInfo") or {}).get("estimatedPrice") or []:
+        tolls[m.get("currencyCode", "EUR")] = tolls.get(m.get("currencyCode", "EUR"), 0) + _money(m)
+    return {"order": order, "legs": legs, "km": (route.get("distanceMeters") or 0) / 1000, "tolls": tolls,
+            "has_tolls": "tollInfo" in (route.get("travelAdvisory") or {})}
 
 
 # ---------- OpenStreetMap (безкоштовно) ----------
@@ -252,9 +279,26 @@ async def _osm(home: str, stops: list[Stop], destination: str) -> tuple[list[int
     return middle, legs
 
 
+async def _osm_route(home: str, ordered: list[Stop], destination: str, via: list[str]) -> list[int]:
+    """Маршрут у заданому порядку (свій порядок або точки «через»). Ділянки після останньої посадки — одна."""
+    async with aiohttp.ClientSession() as http:
+        pts = [await _geocode(http, a) for a in [home, *[s.address for s in ordered], *via, destination]]
+        coords = ";".join(f"{lon:.6f},{lat:.6f}" for lat, lon in pts)
+        url = f"https://router.project-osrm.org/route/v1/driving/{coords}?overview=false"
+        async with http.get(url, headers={"User-Agent": USER_AGENT}, timeout=aiohttp.ClientTimeout(total=30)) as r:
+            data = await r.json(content_type=None)
+    if data.get("code") != "Ok":
+        raise RouteError(f"Сервіс маршрутів недоступний ({data.get('code')}). Спробуйте за хвилину.")
+    legs = [max(1, round(leg["duration"] / 60)) for leg in data["routes"][0]["legs"]]
+    n = len(ordered)
+    return legs[:n] + [sum(legs[n:])]
+
+
 # ---------- Публічна функція ----------
 
-async def build_plan(home: str, stops: list[Stop], destination: str, arrive: datetime) -> Plan:
+async def build_plan(home: str, stops: list[Stop], destination: str, arrive: datetime, prefs: dict | None = None) -> Plan:
+    """prefs: {"order": [id броні…], "via": ["Metz", …], "tolls": "auto" | "allow" | "avoid"}."""
+    prefs = prefs or {}
     if not home:
         raise RouteError("Не вказано адресу виїзду (ваш дім).")
     if not stops:
@@ -264,29 +308,102 @@ async def build_plan(home: str, stops: list[Stop], destination: str, arrive: dat
     plan = None
     if settings.GOOGLE_MAPS_API_KEY:
         try:
-            plan = await _google_plan(home, stops, destination, arrive)
+            plan = await _google_plan(home, stops, destination, arrive, prefs)
         except Exception as e:  # noqa: BLE001 — Google недоступний (ключ, оплата) → рахуємо безкоштовно
             log.warning("Google Routes недоступний, рахую через OpenStreetMap: %s", e)
     if plan is None:
-        order, legs = await _osm(home, stops, destination)
-        plan = schedule([stops[i] for i in order], legs, arrive, "osm")
+        ordered = _apply_order(stops, prefs.get("order"))
+        via = prefs.get("via") or []
+        if ordered is None:
+            order, legs = await _osm(home, stops, destination)
+            ordered = [stops[i] for i in order]
+            if via:
+                legs = await _osm_route(home, ordered, destination, via)
+        else:
+            legs = await _osm_route(home, ordered, destination, via)
+        plan = schedule(ordered, legs, arrive, "osm")
+        plan.via, plan.fixed_order = via, bool(prefs.get("order"))
     plan.home, plan.destination = home, destination
     if plan.start_time.hour < 3 or plan.start_time.date() < arrive.date():
         plan.warnings.append("⚠️ Виїзд виходить дуже рано — можливо, варто перенести час прибуття.")
     return plan
 
 
-async def _google_plan(home: str, stops: list[Stop], destination: str, arrive: datetime) -> Plan:
-    """Google Routes: 1-й прохід — орієнтовний виїзд за 6 год, 2-й — уточнений із заторами на реальний час."""
-    depart = max(arrive - timedelta(hours=6), datetime.now(timezone.utc) + timedelta(minutes=5))
-    order, legs = await _google(home, stops, destination, depart)
-    ordered = [stops[i] for i in order]
-    plan = schedule(ordered, legs, arrive, "google")
-    depart2 = max(plan.start_time, datetime.now(timezone.utc) + timedelta(minutes=5))
-    try:
-        order2, legs2 = await _google(home, ordered, destination, depart2)
-        if order2 == list(range(len(ordered))):  # порядок не змінився — беремо точніший час
-            plan = schedule(ordered, legs2, arrive, "google")
-    except RouteError:
-        pass
+def _fuel_eur(km: float) -> float:
+    return km * settings.FUEL_L_PER_100KM / 100 * settings.FUEL_PRICE_EUR
+
+
+def _toll_eur(tolls: dict[str, float]) -> float:
+    rate = {"EUR": 1.0, "CHF": 1.05, "CZK": 0.04, "GBP": 1.17}
+    return sum(v * rate.get(c, 1.0) for c, v in tolls.items())
+
+
+def _toll_text(res: dict) -> str:
+    if not res["tolls"]:
+        return "платних ділянок немає" if not res["has_tolls"] else "є платні ділянки (ціну Google не вказав)"
+    return " + ".join(f"≈{round(v)} {'€' if c == 'EUR' else c}" for c, v in res["tolls"].items())
+
+
+def _score(res: dict) -> float:
+    """Що вигідніше: гроші (пальне + платні дороги) + час у дорозі, переведений у гроші."""
+    return _fuel_eur(res["km"]) + _toll_eur(res["tolls"]) + sum(res["legs"]) / 60 * settings.TIME_VALUE_EUR_H
+
+
+def _apply_order(stops: list[Stop], order_ids: list[int] | None) -> list[Stop] | None:
+    if not order_ids:
+        return None
+    by_id = {s.booking_id: s for s in stops}
+    ordered = [by_id[i] for i in order_ids if i in by_id]
+    ordered += [s for s in stops if s.booking_id not in order_ids]  # нові пасажири — в кінець
+    return ordered
+
+
+async def _google_plan(home: str, stops: list[Stop], destination: str, arrive: datetime, prefs: dict) -> Plan:
+    """1) Порядок збору: свій (якщо задано) або оптимальний від Google.
+    2) Для цього порядку — точний прогноз ранкових заторів на реальний час виїзду, два варіанти:
+       з платними дорогами і без. Обираємо вигідніший за грошима й часом (або той, що задав адмін)."""
+    now = datetime.now(timezone.utc) + timedelta(minutes=5)
+    via = prefs.get("via") or []
+    ordered = _apply_order(stops, prefs.get("order"))
+    est = max(arrive - timedelta(hours=6), now)
+    if ordered is None:
+        first = await _google(home, stops, destination, est, optimize=True)
+        ordered = [stops[i] for i in first["order"]]
+        est_plan = schedule(ordered, first["legs"], arrive, "google")
+    else:
+        first = await _google(home, ordered, destination, est, optimize=False, via=via)
+        est_plan = schedule(ordered, first["legs"], arrive, "google")
+    depart = max(est_plan.start_time, now)
+    mode = prefs.get("tolls", "auto")
+    variants = {}
+    for name, avoid in (("tolls", False), ("notolls", True)):
+        if mode == "allow" and avoid or mode == "avoid" and not avoid:
+            continue
+        for optimal in (True, False):  # найточніший прогноз заторів; якщо Google не прийняв — звичайний
+            try:
+                variants[name] = await _google(home, ordered, destination, depart, optimize=False,
+                                               avoid_tolls=avoid, via=via, optimal=optimal)
+                break
+            except RouteError as e:
+                log.warning("Варіант %s (optimal=%s): %s", name, optimal, e)
+    if not variants:
+        raise RouteError("Google не зміг розрахувати маршрут для цього порядку й точок.")
+    if mode == "auto" and len(variants) == 2:
+        same = abs(variants["tolls"]["km"] - variants["notolls"]["km"]) < 1 and not variants["tolls"]["tolls"]
+        chosen = "notolls" if same or _score(variants["notolls"]) <= _score(variants["tolls"]) else "tolls"
+    else:
+        chosen = next(iter(variants))
+    res = variants[chosen]
+    if len(res["legs"]) != len(ordered) + 1:  # про всяк випадок (точки «через» не діляться на ділянки)
+        res["legs"] = res["legs"][:len(ordered)] + [sum(res["legs"][len(ordered):])]
+    plan = schedule(ordered, res["legs"], arrive, "google")
+    plan.variant, plan.via, plan.fixed_order = chosen, via, bool(prefs.get("order"))
+    plan.distance_km, plan.toll_eur, plan.fuel_eur = res["km"], _toll_eur(res["tolls"]), _fuel_eur(res["km"])
+    plan.toll_text = _toll_text(res)
+    other = "notolls" if chosen == "tolls" else "tolls"
+    if other in variants and not (chosen == "notolls" and mode == "auto" and abs(variants["tolls"]["km"] - variants["notolls"]["km"]) < 1
+                                  and not variants["tolls"]["tolls"]):
+        o = variants[other]
+        plan.alternative = {"variant": other, "minutes": sum(o["legs"]), "km": o["km"], "toll_eur": _toll_eur(o["tolls"]),
+                            "toll_text": _toll_text(o), "fuel_eur": _fuel_eur(o["km"])}
     return plan
