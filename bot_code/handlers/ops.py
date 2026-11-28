@@ -76,8 +76,8 @@ def _hm(dt: datetime) -> str:
 _plans: dict[int, object] = {}  # останній розрахований маршрут для кожного рейсу (до затвердження)
 
 
-def route_kb(dep_id: int, maps_url: str | None) -> InlineKeyboardMarkup:
-    rows = []
+def route_kb(dep_id: int, maps_url: str | None, fix: list[tuple[int, str]] | None = None) -> InlineKeyboardMarkup:
+    rows = [[IB(text=f"✏️ Змінити адресу: {name}"[:60], callback_data=f"ea:{bid}")] for bid, name in (fix or [])]
     if maps_url:
         rows.append([IB(text="✅ Затвердити й надіслати час пасажирам", callback_data=OpsCb(action="approve", id=dep_id).pack())])
         rows.append([IB(text="🗺 Відкрити маршрут у Google Maps", url=maps_url)])
@@ -86,6 +86,7 @@ def route_kb(dep_id: int, maps_url: str | None) -> InlineKeyboardMarkup:
          IB(text="📍 Пункт призначення", callback_data=OpsCb(action="dest", id=dep_id).pack())],
         [IB(text="🏠 Моя адреса виїзду", callback_data=OpsCb(action="home", id=dep_id).pack()),
          IB(text="🔄 Перерахувати", callback_data=OpsCb(action="route", id=dep_id).pack())],
+        [IB(text="✏️ Адреси пасажирів", callback_data=OpsCb(action="addrs", id=dep_id).pack())],
         [IB(text="⬅️ До рейсу", callback_data=kb.AdmCb(action="dep", id=dep_id).pack())],
     ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -106,7 +107,9 @@ async def render_route(dep_id: int) -> tuple[str, InlineKeyboardMarkup]:
     try:
         plan = await build_plan(home, stops, dest, arrive)
     except RouteError as e:
-        return head + f"\n❌ {escape(str(e))}", route_kb(dep_id, None)
+        bad = getattr(e, "address", None)
+        fix = [(st.booking_id, st.name) for st in stops if bad and st.address == bad]
+        return head + f"\n❌ {escape(str(e))}", route_kb(dep_id, None, fix)
     except Exception as e:  # noqa: BLE001
         log.exception("Маршрут")
         return head + f"\n❌ Сервіс карт не відповів ({escape(type(e).__name__)}). Спробуйте ще раз.", route_kb(dep_id, None)
@@ -123,6 +126,27 @@ async def render_route(dep_id: int) -> tuple[str, InlineKeyboardMarkup]:
                          "Рано вранці заторів майже немає, тож розрахунок близький до реального."))
     lines += plan.warnings
     return "\n".join(lines), route_kb(dep_id, plan.maps_url)
+
+
+@router.callback_query(OpsCb.filter(F.action == "addrs"))
+async def cb_addresses(callback: CallbackQuery, callback_data: OpsCb):
+    """Список пасажирів рейсу з кнопкою зміни адреси для кожного."""
+    if not _admin(callback.from_user.id):
+        return await callback.answer()
+    await callback.answer()
+    async with Session() as s:
+        dep = await s.get(Departure, callback_data.id)
+        bookings = active_bookings(dep)
+        label = departure_label(dep)
+    lines = [f"✏️ <b>Адреси пасажирів</b>\n{escape(label)}\n"]
+    rows = []
+    for b in bookings:
+        lines.append(f"• <b>{escape(b.name)}</b> — {escape(full_address(b))}")
+        rows.append([IB(text=f"✏️ {b.name}"[:60], callback_data=f"ea:{b.id}")])
+    if not bookings:
+        lines.append("Пасажирів поки немає.")
+    rows.append([IB(text="⬅️ До маршруту", callback_data=OpsCb(action="route", id=callback_data.id).pack())])
+    await callback.message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 @router.callback_query(OpsCb.filter(F.action == "route"))

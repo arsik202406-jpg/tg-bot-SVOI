@@ -16,6 +16,7 @@ Google Routes API (якщо задано GOOGLE_MAPS_API_KEY) враховує �
 from __future__ import annotations
 
 import asyncio
+import re
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -105,9 +106,9 @@ def schedule(stops: list[Stop], legs_min: list[int], arrive: datetime, provider:
 async def _google(home: str, stops: list[Stop], destination: str, depart: datetime) -> tuple[list[int], list[int]]:
     """Повертає (порядок зупинок, хвилини кожної ділянки)."""
     body = {
-        "origin": {"address": home},
-        "destination": {"address": destination},
-        "intermediates": [{"address": s.address} for s in stops],
+        "origin": {"address": clean_query(home)},
+        "destination": {"address": clean_query(destination)},
+        "intermediates": [{"address": clean_query(s.address)} for s in stops],
         "travelMode": "DRIVE",
         "routingPreference": "TRAFFIC_AWARE",
         "optimizeWaypointOrder": True,
@@ -139,21 +140,99 @@ async def _google(home: str, stops: list[Stop], destination: str, depart: dateti
 
 _geo_cache: dict[str, tuple[float, float]] = {}
 
+# Службові слова, які клієнти пишуть в адресі, але карта їх не розуміє
+_FILLER = re.compile(r"(?<![\w-])(вулиця|вулица|улица|вул|ул|номер|будинок|буд|дом|кв|квартира|індекс|индекс|"
+                     r"поштовий|почтовый|місто|город|отель|готель|гостиница|hotel)(?![\w-])\.?", re.I)
+# Часті помилки в назвах вулиць
+_TYPOS = [
+    (re.compile(r"\b(?:builevard|bulevard|boulvard|boulevar|boulevrad|bulvar|boulevad|bouleward)\b", re.I), "Boulevard"),
+    (re.compile(r"\bavenu\b", re.I), "Avenue"),
+    (re.compile(r"\b(?:strase|strasse|strabe)\b", re.I), "Straße"),
+    (re.compile(r"(\w)(?:strase|strabe)\b", re.I), r"\1straße"),
+]
+COUNTRIES = "de,lu,fr,be,nl,ch,at,it,cz"
+# Міста, які клієнти пишуть кирилицею
+_CITIES = {"люксембург": "Luxembourg", "саарбрюккен": "Saarbrücken", "саарбрюкен": "Saarbrücken", "заарбрюккен": "Saarbrücken",
+           "трір": "Trier", "трир": "Trier", "саарлуїс": "Saarlouis", "саарлуис": "Saarlouis", "саарлуиз": "Saarlouis",
+           "заарлуис": "Saarlouis", "ділінген": "Dillingen/Saar", "дилинген": "Dillingen/Saar", "діллінген": "Dillingen/Saar",
+           "фельклінген": "Völklingen", "фёльклинген": "Völklingen", "фельклинген": "Völklingen", "нойнкірхен": "Neunkirchen",
+           "нойнкирхен": "Neunkirchen", "хомбург": "Homburg", "мерціг": "Merzig", "мерциг": "Merzig",
+           "санкт-інгберт": "St. Ingbert", "санкт-ингберт": "St. Ingbert", "кірхберг": "Kirchberg", "кирхберг": "Kirchberg",
+           "еш-сюр-альзет": "Esch-sur-Alzette", "эш-сюр-альзет": "Esch-sur-Alzette"}
+_CITY_RX = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, sorted(_CITIES, key=len, reverse=True))) + r")(?![\w-])", re.I)
+
+
+def clean_query(address: str) -> str:
+    """Адреса для пошуку на карті: без «вулиця/номер», без «L-» в індексі, з виправленими помилками."""
+    a = _FILLER.sub(" ", address)
+    a = _CITY_RX.sub(lambda m: _CITIES[m.group(1).lower()], a)
+    a = re.sub(r"\b[Ll]-?\s?(\d{4})\b", r"\1", a)          # L-1115 → 1115 (Люксембург)
+    a = re.sub(r"\b[Dd]-\s?(\d{5})\b", r"\1", a)            # D-66111 → 66111
+    for rx, good in _TYPOS:
+        a = rx.sub(good, a)
+    a = re.sub(r"\.(\s|$)", r",\1", a)                      # «Adenauer. 90» → «Adenauer, 90»
+    a = re.sub(r"\s*,\s*(,\s*)+", ", ", a)
+    a = re.sub(r"\s+", " ", a).strip(" ,")
+    return a
+
+
+def _variants(address: str) -> list[str]:
+    """Від точного до грубішого: повна адреса → без індексу → «вулиця будинок» поруч → лише вулиця + місто."""
+    a = clean_query(address)
+    parts = [p.strip() for p in a.split(",") if p.strip()]
+    out = [a]
+    no_zip = ", ".join(p for p in parts if not re.fullmatch(r"\d{4,5}", p))
+    out.append(no_zip)
+    # «Boulevard Konrad Adenauer, 90, ...» → «90 Boulevard Konrad Adenauer, ...»
+    if len(parts) >= 2 and re.fullmatch(r"\d+\s?[a-zA-Z]?", parts[1]):
+        out.append(", ".join([f"{parts[1]} {parts[0]}", *parts[2:]]))
+    # без номера будинку — хоча б вулиця
+    out.append(re.sub(r"\s\d+\s?[a-zA-Z]?\b(?=,|$)", "", no_zip))
+    seen, res = set(), []
+    for v in out:
+        v = v.strip(" ,")
+        if v and v.lower() not in seen:
+            seen.add(v.lower())
+            res.append(v)
+    return res
+
+
+def _structured(address: str) -> dict | None:
+    """Окремо вулиця + номер + індекс — карта знаходить навіть без міста й зайвих слів."""
+    a = clean_query(address)
+    zip_m = re.search(r"\b(\d{4,5})\b", a)
+    street_m = re.search(r"([A-Za-zÀ-ÿßÄÖÜäöüëé][^\d,]*?)\s*,?\s*(\d{1,4}\s?[a-zA-Z]?)(?=[\s,]|$)", a)
+    if not zip_m or not street_m or street_m.group(2) == zip_m.group(1):
+        return None
+    street = street_m.group(1).strip(" ,.")
+    return {"street": f"{street_m.group(2).strip()} {street}", "postalcode": zip_m.group(1)}
+
 
 async def _geocode(http: aiohttp.ClientSession, address: str) -> tuple[float, float]:
     if address in _geo_cache:
         return _geo_cache[address]
-    params = {"q": address, "format": "json", "limit": "1"}
-    async with http.get("https://nominatim.openstreetmap.org/search", params=params,
-                        headers={"User-Agent": USER_AGENT, "Accept-Language": "de,en"},
-                        timeout=aiohttp.ClientTimeout(total=20)) as r:
-        data = await r.json(content_type=None)
-    await asyncio.sleep(1.1)  # правила Nominatim: не частіше 1 запиту на секунду
-    if not data:
-        raise RouteError(f"Не знайшов адресу на карті: «{address}». Уточніть її (вулиця, будинок, місто).")
-    lat, lon = float(data[0]["lat"]), float(data[0]["lon"])
-    _geo_cache[address] = (lat, lon)
-    return lat, lon
+    tries: list[dict] = [{"q": v} for v in _variants(address)]
+    st = _structured(address)
+    if st:
+        tries.insert(1, st)
+    for t in tries:
+        q = t.get("q") or f"{t['street']}, {t['postalcode']}"
+        params = {**t, "format": "json", "limit": "1", "countrycodes": COUNTRIES}
+        async with http.get("https://nominatim.openstreetmap.org/search", params=params,
+                            headers={"User-Agent": USER_AGENT, "Accept-Language": "de,en"},
+                            timeout=aiohttp.ClientTimeout(total=20)) as r:
+            data = await r.json(content_type=None)
+        await asyncio.sleep(1.1)  # правила Nominatim: не частіше 1 запиту на секунду
+        if data:
+            lat, lon = float(data[0]["lat"]), float(data[0]["lon"])
+            _geo_cache[address] = (lat, lon)
+            if q != address:
+                log.info("Адресу «%s» знайдено як «%s»", address, q)
+            return lat, lon
+    err = RouteError(f"Не знайшов адресу на карті: «{address}». Уточніть її (вулиця, будинок, індекс, місто) — "
+                     "виправте кнопкою «✏️» нижче.")
+    err.address = address
+    raise err
 
 
 async def _osm(home: str, stops: list[Stop], destination: str) -> tuple[list[int], list[int]]:
