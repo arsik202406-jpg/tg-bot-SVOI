@@ -1,6 +1,7 @@
 """Адмін: маршрут збору й час посадки, оплата, статистика, модерація відгуків."""
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timedelta
 from html import escape
@@ -36,6 +37,32 @@ class OpsState(StatesGroup):
     home = State()
     arrive = State()
     destination = State()
+    order = State()
+    via = State()
+
+
+TOLL_MODES = {"auto": "🤖 Платні дороги: авто", "allow": "💶 Платні дороги: так", "avoid": "🚫 Платні дороги: ні"}
+
+
+def get_prefs(dep: Departure) -> dict:
+    try:
+        return json.loads(dep.route_prefs or "{}") or {}
+    except ValueError:
+        return {}
+
+
+async def save_prefs(dep_id: int, **changes) -> dict:
+    async with Session() as s:
+        dep = await s.get(Departure, dep_id)
+        prefs = get_prefs(dep)
+        for k, v in changes.items():
+            if v in (None, [], "auto") and k != "tolls" or k == "tolls" and v == "auto":
+                prefs.pop(k, None)
+            else:
+                prefs[k] = v
+        dep.route_prefs = json.dumps(prefs, ensure_ascii=False) if prefs else None
+        await s.commit()
+    return prefs
 
 
 def _admin(user_id: int) -> bool:
@@ -76,7 +103,9 @@ def _hm(dt: datetime) -> str:
 _plans: dict[int, object] = {}  # останній розрахований маршрут для кожного рейсу (до затвердження)
 
 
-def route_kb(dep_id: int, maps_url: str | None, fix: list[tuple[int, str]] | None = None) -> InlineKeyboardMarkup:
+def route_kb(dep_id: int, maps_url: str | None, fix: list[tuple[int, str]] | None = None,
+             prefs: dict | None = None) -> InlineKeyboardMarkup:
+    prefs = prefs or {}
     rows = [[IB(text=f"✏️ Змінити адресу: {name}"[:60], callback_data=f"ea:{bid}")] for bid, name in (fix or [])]
     if maps_url:
         rows.append([IB(text="✅ Затвердити й надіслати час пасажирам", callback_data=OpsCb(action="approve", id=dep_id).pack())])
@@ -86,6 +115,10 @@ def route_kb(dep_id: int, maps_url: str | None, fix: list[tuple[int, str]] | Non
          IB(text="📍 Пункт призначення", callback_data=OpsCb(action="dest", id=dep_id).pack())],
         [IB(text="🏠 Моя адреса виїзду", callback_data=OpsCb(action="home", id=dep_id).pack()),
          IB(text="🔄 Перерахувати", callback_data=OpsCb(action="route", id=dep_id).pack())],
+        [IB(text="🔀 Свій порядок збору", callback_data=OpsCb(action="order", id=dep_id).pack()),
+         IB(text="➕ Їхати через…", callback_data=OpsCb(action="via", id=dep_id).pack())],
+        [IB(text=TOLL_MODES[prefs.get("tolls", "auto")], callback_data=OpsCb(action="tolls", id=dep_id).pack())],
+        *([[IB(text="♻️ Скинути свій маршрут", callback_data=OpsCb(action="reset", id=dep_id).pack())]] if prefs else []),
         [IB(text="✏️ Адреси пасажирів", callback_data=OpsCb(action="addrs", id=dep_id).pack())],
         [IB(text="⬅️ До рейсу", callback_data=kb.AdmCb(action="dep", id=dep_id).pack())],
     ]
@@ -97,22 +130,23 @@ async def render_route(dep_id: int) -> tuple[str, InlineKeyboardMarkup]:
         dep = await s.get(Departure, dep_id)
         bookings = active_bookings(dep)
         label, dest, arrive = departure_label(dep), dep_destination(dep), dep_arrive_dt(dep)
+        prefs = get_prefs(dep)
     home = await home_address()
     head = (f"🗺 <b>Маршрут збору</b>\n{escape(label)}\n\n"
             f"🏠 Виїзд: {escape(home) if home else '<i>не вказано</i>'}\n"
             f"🏁 Куди: {escape(dest)}\n🕚 Бути на місці: <b>{arrive.strftime('%H:%M')}</b>\n")
     if not home:
-        return head + "\nСпершу вкажіть адресу, звідки ви виїжджаєте 👇", route_kb(dep_id, None)
+        return head + "\nСпершу вкажіть адресу, звідки ви виїжджаєте 👇", route_kb(dep_id, None, prefs=prefs)
     stops = [Stop(b.id, b.name, map_address(map_query(b), b.city), b.pax, b.phone) for b in bookings]
     try:
-        plan = await build_plan(home, stops, dest, arrive)
+        plan = await build_plan(home, stops, dest, arrive, prefs)
     except RouteError as e:
         bad = getattr(e, "address", None)
         fix = [(st.booking_id, st.name) for st in stops if bad and st.address == bad]
-        return head + f"\n❌ {escape(str(e))}", route_kb(dep_id, None, fix)
+        return head + f"\n❌ {escape(str(e))}", route_kb(dep_id, None, fix, prefs)
     except Exception as e:  # noqa: BLE001
         log.exception("Маршрут")
-        return head + f"\n❌ Сервіс карт не відповів ({escape(type(e).__name__)}). Спробуйте ще раз.", route_kb(dep_id, None)
+        return head + f"\n❌ Сервіс карт не відповів ({escape(type(e).__name__)}). Спробуйте ще раз.", route_kb(dep_id, None, prefs=prefs)
     _plans[dep_id] = plan
     lines = [head, f"🚐 <b>{_hm(plan.start_time)}</b> — виїзд із дому"]
     for i, (st, t) in enumerate(zip(plan.stops, plan.pickup_times), 1):
@@ -124,8 +158,40 @@ async def render_route(dep_id: int) -> tuple[str, InlineKeyboardMarkup]:
     lines.append("\n" + ("Розраховано Google Maps з урахуванням заторів." if plan.provider == "google" else
                          "Розраховано за OpenStreetMap (безкоштовно, без урахування заторів). "
                          "Рано вранці заторів майже немає, тож розрахунок близький до реального."))
+    lines += route_choice_lines(plan)
     lines += plan.warnings
-    return "\n".join(lines), route_kb(dep_id, plan.maps_url)
+    return "\n".join(lines), route_kb(dep_id, plan.maps_url, prefs=prefs)
+
+
+VARIANT_NAME = {"tolls": "з платними дорогами", "notolls": "без платних доріг", "auto": ""}
+
+
+def route_choice_lines(plan) -> list[str]:
+    """Пояснення вибору: гроші, кілометри, час, і чим відрізняється інший варіант."""
+    out = []
+    own = []
+    if plan.fixed_order:
+        own.append("свій порядок збору")
+    if plan.via:
+        own.append("через " + ", ".join(escape(v) for v in plan.via))
+    if own:
+        out.append("✍️ Ваш маршрут: " + "; ".join(own))
+    if plan.provider != "google":
+        return out
+    total_min = sum(plan.legs_min)
+    out.append(f"\n💶 <b>Варіант: {VARIANT_NAME[plan.variant]}</b>\n"
+               f"    {plan.distance_km:.0f} км · у дорозі {total_min // 60} год {total_min % 60} хв\n"
+               f"    пальне ≈{plan.fuel_eur:.0f} € · платні дороги: {escape(plan.toll_text)}")
+    alt = plan.alternative
+    if alt:
+        dmin = alt["minutes"] - total_min
+        dcost = (alt["fuel_eur"] + alt["toll_eur"]) - (plan.fuel_eur + plan.toll_eur)
+        time_s = f"на {abs(dmin)} хв {'довше' if dmin > 0 else 'швидше'}" if dmin else "за той самий час"
+        cost_s = f"на {abs(dcost):.0f} € {'дорожче' if dcost > 0 else 'дешевше'}" if abs(dcost) >= 1 else "за ті самі гроші"
+        out.append(f"↔️ Інший варіант ({VARIANT_NAME[alt['variant']]}): {time_s}, {cost_s} "
+                   f"({alt['km']:.0f} км, платні: {escape(alt['toll_text'])})")
+    out.append("<i>Час розраховано на ранок поїздки з прогнозом заторів (із запасом).</i>")
+    return out
 
 
 @router.callback_query(OpsCb.filter(F.action == "addrs"))
@@ -156,6 +222,114 @@ async def cb_route(callback: CallbackQuery, callback_data: OpsCb):
     await callback.answer("Рахую маршрут…")
     msg = await callback.message.answer("⏳ Рахую найкращий маршрут… (до 30 секунд)")
     text, markup = await render_route(callback_data.id)
+    await msg.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+
+
+@router.callback_query(OpsCb.filter(F.action == "tolls"))
+async def cb_tolls(callback: CallbackQuery, callback_data: OpsCb):
+    """Перемикач: авто (обирає вигідніше) → завжди з платними → завжди без платних."""
+    if not _admin(callback.from_user.id):
+        return await callback.answer()
+    async with Session() as s:
+        current = get_prefs(await s.get(Departure, callback_data.id)).get("tolls", "auto")
+    nxt = {"auto": "allow", "allow": "avoid", "avoid": "auto"}[current]
+    await save_prefs(callback_data.id, tolls=nxt)
+    await callback.answer(TOLL_MODES[nxt])
+    msg = await callback.message.answer("⏳ Перераховую маршрут…")
+    text, markup = await render_route(callback_data.id)
+    await msg.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+
+
+@router.callback_query(OpsCb.filter(F.action == "reset"))
+async def cb_reset(callback: CallbackQuery, callback_data: OpsCb):
+    if not _admin(callback.from_user.id):
+        return await callback.answer()
+    async with Session() as s:
+        dep = await s.get(Departure, callback_data.id)
+        dep.route_prefs = None
+        await s.commit()
+    await callback.answer("Повернув автоматичний маршрут")
+    msg = await callback.message.answer("⏳ Рахую автоматичний маршрут…")
+    text, markup = await render_route(callback_data.id)
+    await msg.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+
+
+def _order_stops(dep_id: int, bookings: list[Booking]) -> list[Booking]:
+    """Пасажири в порядку останнього розрахованого маршруту (так адміну звичніше нумерувати)."""
+    plan = _plans.get(dep_id)
+    if plan:
+        pos = {st.booking_id: i for i, st in enumerate(plan.stops)}
+        return sorted(bookings, key=lambda b: pos.get(b.id, 999))
+    return sorted(bookings, key=lambda b: (b.pickup_order or 999, b.id))
+
+
+@router.callback_query(OpsCb.filter(F.action == "order"))
+async def cb_order(callback: CallbackQuery, callback_data: OpsCb, state: FSMContext):
+    if not _admin(callback.from_user.id):
+        return await callback.answer()
+    await callback.answer()
+    async with Session() as s:
+        bookings = _order_stops(callback_data.id, active_bookings(await s.get(Departure, callback_data.id)))
+    if len(bookings) < 2:
+        return await callback.message.answer("Для зміни порядку потрібно щонайменше 2 посадки.")
+    await state.set_state(OpsState.order)
+    await state.update_data(dep_id=callback_data.id, ids=[b.id for b in bookings])
+    lines = ["🔀 <b>Свій порядок збору</b>\nЗараз так:"]
+    lines += [f"{i}. {escape(b.name)} — {escape(full_address(b))}" for i, b in enumerate(bookings, 1)]
+    lines.append("\nНапишіть номери в тому порядку, як хочете забирати, через пробіл.\n"
+                 f"Наприклад: <code>{' '.join(str(i) for i in reversed(range(1, len(bookings) + 1)))}</code>\n"
+                 "Можна лише перших: <code>3 1</code> — решту бот додасть як зараз.\n/cancel — скасувати")
+    await callback.message.answer("\n".join(lines))
+
+
+@router.message(OpsState.order, F.text, ~F.text.startswith("/"))
+async def msg_order(message: Message, state: FSMContext):
+    if not _admin(message.from_user.id):
+        return
+    data = await state.get_data()
+    ids = data["ids"]
+    try:
+        nums = [int(x) for x in message.text.replace(",", " ").replace("-", " ").split()]
+    except ValueError:
+        return await message.answer("Лише номери через пробіл, наприклад: <code>2 1 3</code>")
+    if not nums or len(set(nums)) != len(nums) or any(n < 1 or n > len(ids) for n in nums):
+        return await message.answer(f"Номери від 1 до {len(ids)}, без повторів. Спробуйте ще раз.")
+    order = [ids[n - 1] for n in nums] + [i for k, i in enumerate(ids, 1) if k not in nums]
+    await state.clear()
+    await save_prefs(data["dep_id"], order=order)
+    msg = await message.answer("✅ Порядок збережено. Рахую час під ваш порядок…")
+    text, markup = await render_route(data["dep_id"])
+    await msg.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+
+
+@router.callback_query(OpsCb.filter(F.action == "via"))
+async def cb_via(callback: CallbackQuery, callback_data: OpsCb, state: FSMContext):
+    if not _admin(callback.from_user.id):
+        return await callback.answer()
+    await callback.answer()
+    async with Session() as s:
+        current = get_prefs(await s.get(Departure, callback_data.id)).get("via") or []
+    await state.set_state(OpsState.via)
+    await state.update_data(dep_id=callback_data.id)
+    await callback.message.answer(
+        "➕ <b>Їхати через…</b>\nПісля збору пасажирів поїдемо через ці місця (як ви хочете, а не як радить карта).\n"
+        "Напишіть одне або кілька через <code>;</code>, наприклад:\n<code>Metz; Reims</code>\n"
+        "або дорогу/місто: <code>A4 Strasbourg</code>\n\n"
+        f"Зараз: {escape('; '.join(current)) if current else '—'}\n"
+        "<code>-</code> — прибрати точки «через» · /cancel — скасувати")
+
+
+@router.message(OpsState.via, F.text, ~F.text.startswith("/"))
+async def msg_via(message: Message, state: FSMContext):
+    if not _admin(message.from_user.id):
+        return
+    data = await state.get_data()
+    await state.clear()
+    raw = message.text.strip()
+    via = [] if raw in ("-", "—", "0") else [p.strip()[:120] for p in raw.replace("\n", ";").split(";") if p.strip()][:5]
+    await save_prefs(data["dep_id"], via=via)
+    msg = await message.answer("✅ Збережено. Рахую маршрут…" if via else "✅ Точки «через» прибрано. Рахую маршрут…")
+    text, markup = await render_route(data["dep_id"])
     await msg.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
 
 

@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     PICKUP_MINUTES: int = 1          # хвилин на посадку на кожного пасажира (сім'я з 3 людей — 3 хв)
     BREAK_MINUTES: int = 15          # тривалість однієї зупинки в дорозі
     ROUTE_BUFFER_MIN: int = 10       # запас часу на непередбачене (хвилин)
+    # Вибір між маршрутом із платними дорогами і без: що дешевше з урахуванням часу
+    FUEL_L_PER_100KM: float = 8.5    # витрата бусу (Opel Vivaro, дизель)
+    FUEL_PRICE_EUR: float = 1.70     # ціна дизеля за літр
+    TIME_VALUE_EUR_H: float = 25.0   # скільки «коштує» година дороги (водій + втома пасажирів)
+    TRAFFIC_MODEL: str = "PESSIMISTIC"  # прогноз заторів на ранок: PESSIMISTIC (із запасом) або BEST_GUESS
     CONFIRM_HOUR: int = 14           # о котрій напередодні просити підтвердити участь (~15 год до виїзду)
     GOOGLE_MAPS_API_KEY: str = ""    # Google Routes API (з урахуванням заторів). Без ключа — безкоштовний OSRM
 
