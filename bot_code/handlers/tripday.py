@@ -133,7 +133,7 @@ def nav_url(b: Booking) -> str:
     return "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + quote(map_query(b))
 
 
-async def driver_view(dep_id: int, focus: int | None = None) -> tuple[str, InlineKeyboardMarkup]:
+async def driver_view(dep_id: int, focus: int | None = None, admin: bool = True) -> tuple[str, InlineKeyboardMarkup]:
     async with Session() as s:
         dep = await s.get(Departure, dep_id)
         await s.refresh(dep, ["bookings"])
@@ -144,7 +144,8 @@ async def driver_view(dep_id: int, focus: int | None = None) -> tuple[str, Inlin
             f"Зупинок: {len(order)} · ✅ сіли: {sum(1 for b in order if b.boarded == 'yes')}"
             f" · ❌ не вийшли: {sum(1 for b in order if b.boarded == 'noshow')}"]
     back = [IB(text="📋 Усі зупинки", callback_data=f"drv:list:{dep_id}"),
-            IB(text="⬅️ Рейс", callback_data=kb.AdmCb(action="dep", id=dep_id).pack())]
+            IB(text="⬅️ Рейс", callback_data=kb.AdmCb(action="dep", id=dep_id).pack()) if admin
+            else IB(text="🗺 Маршрутний лист", callback_data=f"dv:trip:{dep_id}")]
     if not order:
         return "\n".join(head + ["", "Пасажирів немає."]), InlineKeyboardMarkup(inline_keyboard=[back])
 
@@ -213,19 +214,23 @@ async def _tell(bot: Bot, b: Booking, text: str) -> bool:
 
 @router.callback_query(F.data.startswith("drv:"))
 async def cb_driver(callback: CallbackQuery, bot: Bot):
-    if not is_admin(callback.from_user.id):
-        return await callback.answer()
+    from .drivers import can_drive
     _, action, raw = callback.data.split(":")
     obj_id = int(raw)
     answered = False
+    admin = is_admin(callback.from_user.id)
     if action in ("open", "list", "go_all"):
         dep_id, focus = obj_id, None
+        if not await can_drive(callback.from_user.id, dep_id):
+            return await callback.answer("Цей рейс вам не призначено", show_alert=True)
     else:
         async with Session() as s:
             b = await s.get(Booking, obj_id)
             if not b:
                 return await callback.answer("Бронювання не знайдено", show_alert=True)
             dep_id, focus = b.departure_id, b.id
+            if not await can_drive(callback.from_user.id, dep_id):
+                return await callback.answer("Цей рейс вам не призначено", show_alert=True)
             trip = cat.TRIPS_BY_ID.get((await s.get(Departure, b.departure_id)).trip_id, {})
             note = None
             if action == "omw":
@@ -238,6 +243,8 @@ async def cb_driver(callback: CallbackQuery, bot: Bot):
             elif action in ("in", "no"):
                 b.boarded = "yes" if action == "in" else "noshow"
                 await s.commit()
+                if action == "no" and not admin:
+                    await notify_admins(bot, f"🧑‍✈️ Водій: ❌ не вийшов — {escape(b.name)} {escape(b.phone)}")
                 focus = None  # одразу до наступної зупинки
                 if action == "in":
                     await _tell(bot, b, f"Ласкаво просимо на борт! 🚐 Гарної поїздки до {trip.get('flag', '')} "
@@ -245,6 +252,9 @@ async def cb_driver(callback: CallbackQuery, bot: Bot):
             elif action == "paid":
                 b.paid = 0 if b.paid else 1
                 await s.commit()
+                if not admin:
+                    await notify_admins(bot, f"🧑‍✈️ Водій: 💶 {escape(b.name)} — "
+                                             + (f"оплатив {b.price_total} €" if b.paid else "оплату знято"))
             elif action == "at":
                 pass
         if note:
@@ -257,9 +267,9 @@ async def cb_driver(callback: CallbackQuery, bot: Bot):
                                                   "Зручно вмощуйтеся, найближча зупинка — за планом 🙂")
         await callback.answer("Опубліковано в групі поїздки ✅" if posted else "Групи поїздки немає", show_alert=not posted)
         answered = True
-        text, markup = await driver_view(dep_id)
+        text, markup = await driver_view(dep_id, admin=admin)
     else:
-        text, markup = await driver_view(dep_id, focus)
+        text, markup = await driver_view(dep_id, focus, admin=admin)
     try:
         await callback.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
     except Exception:  # noqa: BLE001 — текст не змінився
@@ -286,6 +296,10 @@ async def morning_driver(bot: Bot, dep_id: int) -> None:
         f"Пасажирів: {pax} · зупинок: {len(order)}\n"
         f"Перша: {first.pickup_time or ''} {escape(first.name)} — {escape(full_address(first))}"),
         InlineKeyboardMarkup(inline_keyboard=[[IB(text="▶️ Режим водія", callback_data=f"drv:open:{dep_id}")]]))
+    if dep.driver_id:
+        from .drivers import send_sheet
+        await send_sheet(bot, dep_id, intro="🌅 <b>Доброго ранку! Сьогодні поїздка.</b>\n"
+                                            "Перед кожною зупинкою натискайте «Виїхав до вас» — пасажир отримає повідомлення.")
 
 
 # ====================================================================================
@@ -409,7 +423,9 @@ async def on_join_request(req: ChatJoinRequest, bot: Bot):
         row = await s.get(TripGroup, req.chat.id)
     if not row or not row.departure_id:
         return await req.decline()
-    if req.from_user.id in await _passenger_ids(row.departure_id) or is_admin(req.from_user.id):
+    async with Session() as s:
+        drv = (await s.get(Departure, row.departure_id)).driver_id
+    if req.from_user.id in await _passenger_ids(row.departure_id) or is_admin(req.from_user.id) or req.from_user.id == drv:
         await req.approve()
         async with Session() as s:
             row = await s.get(TripGroup, req.chat.id)

@@ -237,7 +237,8 @@ def admin_menu_kb(ai_state: str | None = None) -> InlineKeyboardMarkup:
          IB(text="🔔 Лист очікування", callback_data=AdmCb(action="waitlist").pack())],
         [IB(text="📊 Статистика", callback_data=AdmCb(action="stats").pack()),
          IB(text="⭐ Відгуки", callback_data=AdmCb(action="reviews").pack())],
-        [IB(text="👥 Групи поїздок", callback_data=AdmCb(action="tgroups").pack())],
+        [IB(text="👥 Групи поїздок", callback_data=AdmCb(action="tgroups").pack()),
+         IB(text="🧑‍✈️ Водії", callback_data=AdmCb(action="drivers").pack())],
     ]
     if ai_state:
         rows.append([IB(text=ai_state, callback_data=AdmCb(action="ai_toggle").pack())])
@@ -250,12 +251,13 @@ def admin_deps_kb(items: list[tuple[int, str]]) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=kb)
 
 
-def admin_dep_kb(dep_id: int, status: str, bookings: list[tuple[int, str]]) -> InlineKeyboardMarkup:
+def admin_dep_kb(dep_id: int, status: str, bookings: list[tuple[int, str]], driver: str | None = None) -> InlineKeyboardMarkup:
     kb = [[IB(text=label, callback_data=AdmCb(action="bk", id=bid).pack())] for bid, label in bookings]
     kb += [
         [IB(text="🗺 Маршрут і час збору", callback_data=f"o:route:{dep_id}")],
         [IB(text="🚐 Режим водія", callback_data=f"drv:open:{dep_id}"),
          IB(text="👥 Група поїздки", callback_data=f"tg:info:{dep_id}")],
+        [IB(text=f"🧑‍✈️ Водій: {driver}"[:60] if driver else "🧑‍✈️ Водій: я сам", callback_data=f"dv:pick:{dep_id}")],
         [IB(text="➕ Додати пасажира (дзвінок)", callback_data=AdmCb(action="manual", id=dep_id).pack())],
         [IB(text="📨 Написати всім пасажирам", callback_data=AdmCb(action="broadcast", id=dep_id).pack())],
         [IB(text="📄 Таблиця (Excel)", callback_data=AdmCb(action="csv", id=dep_id).pack()),

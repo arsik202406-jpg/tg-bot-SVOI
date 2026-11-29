@@ -375,6 +375,9 @@ async def cb_approve(callback: CallbackQuery, callback_data: OpsCb, bot: Bot):
             f"{escape(b.name)} {b.pickup_time} <code>{escape(b.phone)}</code>" for b in no_tg)
     await callback.message.answer(text)
     from ..jobs import replan
+    from .drivers import send_sheet
+    if await send_sheet(bot, callback_data.id, intro="✅ <b>Маршрут затверджено</b>"):
+        await callback.message.answer("🧑‍✈️ Маршрутний лист надіслано водієві.")
     await replan(bot, callback_data.id)  # пам'ятки в день поїздки — під новий час посадки
 
 
