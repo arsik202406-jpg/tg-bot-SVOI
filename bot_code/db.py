@@ -7,7 +7,7 @@ from uuid import uuid4
 from datetime import date, datetime, timezone
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from sqlalchemy import (BigInteger, Date, DateTime, ForeignKey, Integer, String, Text,
+from sqlalchemy import (BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, String, Text,
                         UniqueConstraint, select)
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -43,6 +43,7 @@ class Departure(Base):
     start_time: Mapped[str | None] = mapped_column(String(5), nullable=True)  # виїзд із дому
     # Свій маршрут адміна (JSON): {"order": [id броні], "via": ["Metz"], "tolls": "auto|allow|avoid"}
     route_prefs: Mapped[str | None] = mapped_column(Text, nullable=True)
+    driver_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # найманий водій (Telegram ID)
 
     bookings: Mapped[list[Booking]] = relationship(back_populates="departure", lazy="selectin")
     __table_args__ = (UniqueConstraint("trip_id", "date", name="uq_trip_date"),)
@@ -147,6 +148,16 @@ class KnownChat(Base):
     is_admin: Mapped[int] = mapped_column(Integer, default=0)
     last_welcome_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class Driver(Base):
+    """Найманий водій: бачить лише свої рейси (зупинки, адреси, телефони, маршрут), без адмінки."""
+    __tablename__ = "drivers"
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    username: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class TripGroup(Base):

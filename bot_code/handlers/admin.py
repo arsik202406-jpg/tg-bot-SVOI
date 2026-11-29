@@ -105,7 +105,8 @@ async def render_dep(dep_id: int) -> tuple[str, InlineKeyboardMarkup] | None:
             text = manifest_text(dep, compact=True)
         items = [(b.id, f"{'🟡' if b.status == 'new' else '🟢'} {b.code} · {b.name} · {b.pax} ос.")
                  for b in active_bookings(dep)]
-        return text, kb.admin_dep_kb(dep.id, dep.status, items)
+        from .drivers import driver_name
+        return text, kb.admin_dep_kb(dep.id, dep.status, items, await driver_name(dep.driver_id))
 
 
 async def show(callback: CallbackQuery, text: str, markup: InlineKeyboardMarkup, new: bool = False):
