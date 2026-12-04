@@ -97,3 +97,78 @@ export interface Draft {
   name: string;
   comment: string;
 }
+
+// ---------- Адмін ----------
+export interface AdminInboxItem {
+  id: number;
+  kind: 'booking' | 'cancel' | 'attend_no' | 'date_request' | 'waitlist' | 'review' | 'question';
+  title: string;
+  ref_id: number | null;
+  departure_id: number | null;
+  departure: string | null;
+  trip: { id: string; title: string; flag: string } | null;
+  user_id: number | null;
+  name: string;
+  username: string | null;
+  phone: string | null;
+  text: string | null;
+  done: boolean;
+  review_status: string | null;
+  created: string | null;
+}
+
+export interface AdminBooking {
+  id: number;
+  code: string;
+  name: string;
+  username: string | null;
+  phone: string;
+  user_id: number | null;
+  pax: number;
+  children: string;
+  address: string;
+  city: string;
+  seats: string;
+  price: number;
+  paid: boolean;
+  status: string;
+  attend: string | null;
+  comment: string | null;
+  pickup_time: string | null;
+  source: string;
+  created: string | null;
+  group: 'going' | 'thinking' | 'cancelled';
+}
+
+export interface AdminDeparture {
+  id: number;
+  trip: { id: string; title: string; flag: string };
+  date: string;
+  label: string;
+  status: string;
+  busy: number;
+  capacity: number;
+  min_pax: number;
+  start_time: string | null;
+  route_ok: boolean;
+  bookings: AdminBooking[];
+  paid_sum: number;
+  total_sum: number;
+}
+
+export interface AdminPrice {
+  id: string;
+  title: string;
+  flag: string;
+  price: number;
+  base_price: number;
+  child_price: number;
+  days: number;
+}
+
+export interface AdminData {
+  inbox: AdminInboxItem[];
+  departures: AdminDeparture[];
+  prices: AdminPrice[];
+  new_count: number;
+}

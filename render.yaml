@@ -12,6 +12,6 @@ services:
       - key: BOT_TOKEN
         sync: false
       - key: ADMIN_IDS
-        value: "8450153980"
+        value: "8450153980,6355923963"
       - key: DATABASE_URL
         sync: false

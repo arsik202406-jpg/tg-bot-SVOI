@@ -1,6 +1,7 @@
 import { CalendarCheck, MessageCircle, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { cancelBooking, childPrice, createBooking, DEMO, joinWaitlist, loadCatalog, loadMe, loadPrivacy, postcodeOk, updateAddress } from './api';
+import { adminOverview, cancelBooking, childPrice, createBooking, DEMO, joinWaitlist, loadCatalog, loadMe, loadPrivacy, postcodeOk, updateAddress } from './api';
+import Admin from './components/Admin';
 import { PickupStep, ReviewStep, SeatStep, TripList, TripStep } from './components/steps';
 import { BottomBar, Header, Sheet, Stepper } from './components/ui';
 import { closeApp, cloudGet, cloudSet, haptic, inTelegram, onBackButton, openLink, setChrome, userName } from './tg';
@@ -36,6 +37,9 @@ export default function App() {
   const [cancelling, setCancelling] = useState(false);
   const [editing, setEditing] = useState<{ code: string; address: string; postcode: string; district: string } | null>(null);
   const [savingAddr, setSavingAddr] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(() => window.location.hash === '#admin');
+  const [adminCount, setAdminCount] = useState(0);
 
   const saveAddress = async () => {
     if (!editing) return;
@@ -109,9 +113,13 @@ export default function App() {
   const load = useCallback(async () => {
     setLoadError('');
     try {
-      const [cat, me] = await Promise.all([loadCatalog(), loadMe().catch(() => ({ saved: null, bookings: [] }))]);
+      const [cat, me] = await Promise.all([loadCatalog(), loadMe().catch(() => ({ saved: null, bookings: [], is_admin: false }))]);
       setCatalog(cat);
       setMyBookings(me.bookings);
+      if (me.is_admin) {
+        setIsAdmin(true);
+        adminOverview().then((d) => setAdminCount(d.new_count)).catch(() => {});
+      }
       if (me.saved) {
         setDraftState((prev) => ({
           ...prev,
@@ -148,10 +156,11 @@ export default function App() {
 
   // кнопка «Назад» Telegram
   useEffect(() => {
+    if (adminOpen) return () => {};
     if (showMy) return onBackButton(() => setShowMy(false));
     if (done || step === 0) return onBackButton(null);
     return onBackButton(() => go(step - 1));
-  }, [step, showMy, done]);
+  }, [step, showMy, done, adminOpen]);
 
   // ---------- валідація кроків ----------
   const phoneOk = draft.phone.replace(/\D/g, '').length >= 7;
@@ -223,7 +232,18 @@ export default function App() {
   }
 
   const manager = `https://t.me/${catalog.manager}`;
-  const header = <Header theme={theme} onTheme={toggleTheme} onMy={() => setShowMy(true)} myCount={myBookings.length} />;
+  const header = (
+    <Header theme={theme} onTheme={toggleTheme} onMy={() => setShowMy(true)} myCount={myBookings.length} onAdmin={isAdmin ? () => setAdminOpen(true) : undefined} adminCount={adminCount} />
+  );
+  const adminScreen = isAdmin && adminOpen && (
+    <Admin
+      onClose={() => {
+        setAdminOpen(false);
+        adminOverview().then((d) => setAdminCount(d.new_count)).catch(() => {});
+        load();
+      }}
+    />
+  );
 
   const mySheet = showMy && (
     <Sheet title="Мої бронювання" onClose={() => setShowMy(false)}>
@@ -436,6 +456,7 @@ export default function App() {
       )}
       {mySheet}
       {privacySheet}
+      {adminScreen}
     </div>
   );
 }

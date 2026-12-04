@@ -160,6 +160,25 @@ class Driver(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class Inbox(Base):
+    """Усе, що потребує уваги адміна: нові брони, скасування, «не поїду», інші дати, відгуки, питання.
+    Запис зникає зі списку «Нове» лише після «✓ Оброблено» в адмін-сторінці застосунку."""
+    __tablename__ = "inbox"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # booking / cancel / attend_no / date_request / waitlist / review / question
+    kind: Mapped[str] = mapped_column(String(16), index=True)
+    ref_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    departure_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    trip_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    name: Mapped[str] = mapped_column(String(128), default="")
+    username: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    done: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class TripGroup(Base):
     """Telegram-група з «пулу»: бот бере її під поїздку напередодні ввечері, а після поїздки очищує.
     Бот не може сам створювати групи (обмеження Telegram), тому адмін один раз створює 1–3 групи й додає бота."""
@@ -378,3 +397,45 @@ async def touch_user(user, source: str | None = None, referred_by: int | None = 
         row.last_seen = utcnow()
         await s.commit()
         return new
+
+
+# ---------- Автоматичний журнал «Нове» для адмін-сторінки ----------
+from sqlalchemy import event as _event, inspect as _inspect  # noqa: E402
+from sqlalchemy.orm import Session as _SyncSession  # noqa: E402
+
+
+def _inbox_row(kind: str, obj, text: str | None = None, **extra) -> dict:
+    return {"kind": kind, "ref_id": getattr(obj, "id", None), "user_id": getattr(obj, "user_id", None),
+            "name": (getattr(obj, "name", "") or "")[:128], "username": getattr(obj, "username", None),
+            "phone": getattr(obj, "phone", None), "text": text, "done": 0, "created_at": utcnow(), **extra}
+
+
+@_event.listens_for(_SyncSession, "after_flush")
+def _log_inbox(session, _ctx) -> None:
+    rows = []
+    for obj in session.new:
+        if isinstance(obj, Booking):
+            try:
+                dep = session.get(Departure, obj.departure_id)
+            except Exception:  # noqa: BLE001
+                dep = None
+            rows.append(_inbox_row("booking", obj, obj.comment, departure_id=obj.departure_id,
+                                   trip_id=dep.trip_id if dep else None))
+        elif isinstance(obj, DateRequest):
+            rows.append(_inbox_row("date_request", obj, obj.text, trip_id=obj.trip_id))
+        elif isinstance(obj, WaitlistEntry):
+            rows.append(_inbox_row("waitlist", obj, None, trip_id=obj.trip_id))
+        elif isinstance(obj, Review):
+            rows.append(_inbox_row("review", obj, f"{'⭐' * obj.rating} {obj.text or ''}".strip(), trip_id=obj.trip_id,
+                                   departure_id=None, phone=None, username=None))
+    for obj in session.dirty:
+        if not isinstance(obj, Booking):
+            continue
+        st = _inspect(obj).attrs
+        hs, ha = st.status.history, st.attend.history
+        if hs.added and obj.status == "cancelled" and any(v != "cancelled" for v in (hs.deleted or ())):
+            rows.append(_inbox_row("cancel", obj, None, departure_id=obj.departure_id))
+        if ha.added and obj.attend == "no":
+            rows.append(_inbox_row("attend_no", obj, None, departure_id=obj.departure_id))
+    if rows:
+        session.connection().execute(Inbox.__table__.insert(), rows)

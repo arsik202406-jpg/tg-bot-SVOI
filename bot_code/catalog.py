@@ -146,7 +146,22 @@ CURRENCY = {"Швейцарія": "швейцарські франки (CHF) —
 _GUIDES_FILE = Path(__file__).resolve().parent / "data" / "guides.json"
 GUIDES: dict[str, dict] = json.loads(_GUIDES_FILE.read_text(encoding="utf-8")) if _GUIDES_FILE.exists() else {}
 
+_BASE_PRICE = {t["id"]: t["price"] for t in TRIPS}          # ціна з trips.json
+_JSON_CHILD = {t["id"]: t.get("child_price") for t in TRIPS}  # своя дитяча ціна з trips.json (якщо є)
+
+
+def apply_prices(overrides: dict[str, int]) -> None:
+    """Ціни, змінені адміном (зберігаються в базі). Дитяча ціна перераховується автоматично."""
+    for t in TRIPS:
+        t["price"] = int(overrides.get(t["id"], _BASE_PRICE[t["id"]]))
+        t["base_price"] = _BASE_PRICE[t["id"]]
+        own = _JSON_CHILD[t["id"]]
+        t["child_price"] = None if own is None or t["id"] in overrides else own
+        t["child_price"] = child_price(t)
+
+
 for _t in TRIPS:
+    _t["base_price"] = _t["price"]
     _t["child_price"] = child_price(_t)
     _t["child_max_age"] = CHILD_MAX_AGE
 
