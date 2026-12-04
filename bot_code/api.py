@@ -175,7 +175,8 @@ async def post_me(request: web.Request) -> web.Response:
         } for b in items]
     saved = ({"phone": cust.phone, "city": cust.city, "address": cust.address, "postcode": cust.postcode,
               "district": cust.district} if cust else None)
-    return web.json_response({"ok": True, "saved": saved, "bookings": bookings})
+    return web.json_response({"ok": True, "saved": saved, "bookings": bookings,
+                              "is_admin": int(user["id"]) in settings.admin_ids})
 
 
 async def post_booking(request: web.Request) -> web.Response:
@@ -331,5 +332,7 @@ def build_app(bot: Bot, bot_token: str) -> web.Application:
     app.router.add_post("/api/me", post_me)
     app.router.add_post("/api/bookings", post_booking)
     app.router.add_post("/api/waitlist", post_waitlist)
+    from .admin_api import add_routes as add_admin_routes
+    add_admin_routes(app)
     app.router.add_route("OPTIONS", "/{tail:.*}", lambda r: web.Response(status=204))
     return app

@@ -229,6 +229,7 @@ def my_booking_confirm_kb(booking_id: int) -> InlineKeyboardMarkup:
 
 def admin_menu_kb(ai_state: str | None = None) -> InlineKeyboardMarkup:
     rows = [
+        [IB(text="📋 Адмін-панель (усі заявки списком)", web_app=WebAppInfo(url=settings.webapp_url + "#admin"))],
         [IB(text="🚐 Рейси та пасажири", callback_data=AdmCb(action="deps").pack())],
         [IB(text="➕ Додати дати поїздок", callback_data=AdmCb(action="add_dates").pack())],
         [IB(text="🎁 Розіграші", callback_data=AdmCb(action="giveaways").pack()),
@@ -240,6 +241,8 @@ def admin_menu_kb(ai_state: str | None = None) -> InlineKeyboardMarkup:
         [IB(text="👥 Групи поїздок", callback_data=AdmCb(action="tgroups").pack()),
          IB(text="🧑‍✈️ Водії", callback_data=AdmCb(action="drivers").pack())],
     ]
+    if not settings.webapp_url.startswith("https://"):
+        rows = rows[1:]
     if ai_state:
         rows.append([IB(text=ai_state, callback_data=AdmCb(action="ai_toggle").pack())])
     return InlineKeyboardMarkup(inline_keyboard=rows)

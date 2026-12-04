@@ -65,7 +65,10 @@ async def forward_question(message: Message, bot: Bot):
     who = escape(user.full_name) + (f" @{user.username}" if user.username else "")
     header = f"❓ <b>Питання від {who}</b>\n<i>Натисніть «Відповісти» на повідомлення нижче — відповідь піде клієнту.</i>"
     delivered = False
+    from ..db import Inbox
     async with Session() as s:
+        s.add(Inbox(kind="question", user_id=user.id, name=user.full_name[:128], username=user.username,
+                    text=(message.text or message.caption or "[голосове / фото / файл — дивіться в боті]")[:1000]))
         for admin_id in settings.admin_ids:
             try:
                 head = await bot.send_message(admin_id, header)

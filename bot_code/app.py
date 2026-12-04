@@ -88,6 +88,8 @@ async def main() -> None:
         sys.exit(1)
 
     await init_db()
+    from .admin_api import load_prices
+    await load_prices()
     bot = Bot(settings.token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     bot.session.middleware(TrackRequests())
     dp = build_dispatcher()

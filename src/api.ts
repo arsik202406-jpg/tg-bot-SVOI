@@ -1,4 +1,5 @@
-import type { Catalog, Departure, MyBooking, SavedContact } from './types';
+import type { AdminData, Catalog, Departure, MyBooking, SavedContact } from './types';
+import { demoAdmin } from './demoAdmin';
 import { tg } from './tg';
 import demoTrips from '../bot_code/data/trips.json';
 
@@ -12,7 +13,7 @@ const initData = (): string => tg?.initData || '';
 async function request<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     method: body ? 'POST' : 'GET',
-    headers: body ? { 'Content-Type': 'application/json', 'X-Init-Data': initData() } : undefined,
+    headers: body ? { 'Content-Type': 'application/json', 'X-Init-Data': initData() } : initData() ? { 'X-Init-Data': initData() } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({ ok: false, error: 'Сервер не відповідає' }));
@@ -70,8 +71,9 @@ export async function loadCatalog(): Promise<Catalog> {
   return request<Catalog>('/api/catalog');
 }
 
-export async function loadMe(): Promise<{ saved: SavedContact | null; bookings: MyBooking[] }> {
-  if (DEMO || !initData()) return { saved: null, bookings: [] };
+export async function loadMe(): Promise<{ saved: SavedContact | null; bookings: MyBooking[]; is_admin?: boolean }> {
+  if (DEMO) return { saved: null, bookings: [], is_admin: params.has('admin') };
+  if (!initData()) return { saved: null, bookings: [] };
   return request('/api/me', { initData: initData() });
 }
 
@@ -143,4 +145,31 @@ export function childPrice(trip: { price: number; days: number; child_price?: nu
 
 export function childMaxAge(trip: { child_max_age?: number }): number {
   return trip.child_max_age ?? 11;
+}
+
+// ---------- Адмін-сторінка ----------
+
+export async function adminOverview(): Promise<AdminData> {
+  if (DEMO) return demoAdmin();
+  return request<AdminData>('/api/admin/overview');
+}
+
+export async function adminInbox(ids: number[], done = true): Promise<void> {
+  if (DEMO) return;
+  await request('/api/admin/inbox', { ids, done, initData: initData() });
+}
+
+export async function adminBooking(id: number, action: 'confirm' | 'cancel' | 'paid'): Promise<void> {
+  if (DEMO) return;
+  await request('/api/admin/booking', { id, action, initData: initData() });
+}
+
+export async function adminReview(id: number, action: 'approve' | 'hide'): Promise<void> {
+  if (DEMO) return;
+  await request('/api/admin/review', { id, action, initData: initData() });
+}
+
+export async function adminPrice(tripId: string, price: number | null): Promise<{ price: number; child_price: number }> {
+  if (DEMO) return { price: price ?? 0, child_price: (price ?? 0) - 15 };
+  return request('/api/admin/price', price === null ? { trip_id: tripId, reset: true, initData: initData() } : { trip_id: tripId, price, initData: initData() });
 }

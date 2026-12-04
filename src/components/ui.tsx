@@ -1,9 +1,9 @@
-import { Moon, Sun, Ticket, X } from 'lucide-react';
+import { Moon, Settings, Sun, Ticket, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 export const STEP_LABELS = ['Поїздка', 'Дата', 'Місця', 'Адреса', 'Перевірка'];
 
-export function Header({ theme, onTheme, onMy, myCount }: { theme: string; onTheme: () => void; onMy: () => void; myCount: number }) {
+export function Header({ theme, onTheme, onMy, myCount, onAdmin, adminCount }: { theme: string; onTheme: () => void; onMy: () => void; myCount: number; onAdmin?: () => void; adminCount?: number }) {
   return (
     <header className="flex items-center justify-between px-5 pt-4 pb-2">
       <div className="leading-tight">
@@ -13,6 +13,14 @@ export function Header({ theme, onTheme, onMy, myCount }: { theme: string; onThe
         <div className="text-[13px] font-semibold text-muted">Поїздки по Європі на мінівені</div>
       </div>
       <div className="flex items-center gap-2">
+        {onAdmin && (
+          <button type="button" onClick={onAdmin} className="relative flex h-11 w-11 items-center justify-center rounded-full bg-ink text-bg shadow-sm" aria-label="Адмін">
+            <Settings size={20} />
+            {adminCount ? (
+              <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-black text-white">{adminCount}</span>
+            ) : null}
+          </button>
+        )}
         <button
           type="button"
           onClick={onMy}

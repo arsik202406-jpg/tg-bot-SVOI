@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     TELEGRAM_BOT_TOKEN: str = ""  # запасна назва змінної
     # Telegram ID адміністраторів через кому. Їм приходять заявки та питання клієнтів.
     ADMIN_IDS: str = "8450153980"
+    BACKUP_ADMIN_IDS: str = "6355923963"  # запасний акаунт власника (якщо загубиться телефон)
     ADMIN_ID: str = ""  # стара назва змінної, теж працює
     # Юзернейм менеджера для кнопки «Написати менеджеру»
     MANAGER_USERNAME: str = "SVOI_travel_admin"
@@ -56,7 +57,7 @@ class Settings(BaseSettings):
 
     @property
     def admin_ids(self) -> set[int]:
-        raw = f"{self.ADMIN_IDS},{self.ADMIN_ID}".replace(" ", "")
+        raw = f"{self.ADMIN_IDS},{self.ADMIN_ID},{self.BACKUP_ADMIN_IDS}".replace(" ", "")
         return {int(x) for x in raw.split(",") if x.lstrip("-").isdigit()}
 
     @property
