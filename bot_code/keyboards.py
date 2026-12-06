@@ -232,6 +232,7 @@ def admin_menu_kb(ai_state: str | None = None) -> InlineKeyboardMarkup:
         [IB(text="📋 Адмін-панель (усі заявки списком)", web_app=WebAppInfo(url=settings.webapp_url + "#admin"))],
         [IB(text="🚐 Рейси та пасажири", callback_data=AdmCb(action="deps").pack())],
         [IB(text="➕ Додати дати поїздок", callback_data=AdmCb(action="add_dates").pack())],
+        [IB(text="📣 Пост із кнопкою «Забронювати»", callback_data=AdmCb(action="post").pack())],
         [IB(text="🎁 Розіграші", callback_data=AdmCb(action="giveaways").pack()),
          IB(text="🧠 Вікторина", callback_data=AdmCb(action="quiz").pack())],
         [IB(text="🖼 Фото і відео", callback_data=AdmCb(action="media").pack()),
