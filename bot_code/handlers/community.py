@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import random
 import re
@@ -126,6 +127,18 @@ async def _welcome(bot: Bot, chat, users) -> None:
             await bot.delete_message(chat.id, old)
         except Exception:  # noqa: BLE001
             pass
+    asyncio.create_task(_drop_later(bot, chat.id, sent.message_id))
+
+
+WELCOME_TTL = 180  # вітання висить 3 хвилини й зникає, щоб не засмічувати групу
+
+
+async def _drop_later(bot: Bot, chat_id: int, message_id: int) -> None:
+    await asyncio.sleep(WELCOME_TTL)
+    try:
+        await bot.delete_message(chat_id, message_id)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 @router.message(F.chat.type.in_({"group", "supergroup"}))
