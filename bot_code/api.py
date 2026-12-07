@@ -88,6 +88,7 @@ async def get_catalog(request: web.Request) -> web.Response:
     data["departures"] = dep_data
     data["manager"] = settings.MANAGER_USERNAME.lstrip("@")
     data["min_pax"] = settings.MIN_PAX
+    data["hide_load"] = cat.HIDE_LOAD
     try:
         data["bot_username"] = (await request.app["bot"].me()).username
     except Exception:  # noqa: BLE001
@@ -209,7 +210,7 @@ async def post_booking(request: web.Request) -> web.Response:
                 phone=str(body.get("phone") or ""), city=city, address=str(body.get("address") or ""),
                 user_id=user["id"], username=user.get("username"), comment=body.get("comment"), source="miniapp",
                 postcode=body.get("postcode"), district=body.get("district"),
-                children=children, child_ages=child_ages)
+                children=children, child_ages=child_ages, promo=body.get("promo"))
     except BookingError as e:
         return err(str(e), 409)
     await notify_new_booking(request.app["bot"], booking)
@@ -218,6 +219,31 @@ async def post_booking(request: web.Request) -> web.Response:
         "booking": {"code": booking.code, "total": booking.price_total, "seats": booking.seat_list,
                     "auto": bool(booking.auto_seats), "text": booking_client_text(booking)},
     })
+
+
+async def post_promo(request: web.Request) -> web.Response:
+    """Перевірка промокоду в застосунку до бронювання: повертає знижку в €."""
+    from .services import check_promo, price_for, promo_text
+    try:
+        body = await request.json()
+        dep_id, pax, children = int(body.get("departure_id")), int(body.get("pax") or 1), int(body.get("children") or 0)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return err("Невірні дані.")
+    user = get_user(request, body)
+    async with Session() as s:
+        dep = await s.get(Departure, dep_id)
+        trip = cat.TRIPS_BY_ID.get(dep.trip_id) if dep else None
+        if not trip:
+            return err("Рейс не знайдено.", 404)
+        total = price_for(trip, pax, [], True, children)
+        try:
+            promo, discount = await check_promo(s, body.get("code"), trip, pax, children, total,
+                                                user["id"] if user else None, body.get("phone"))
+        except BookingError as e:
+            return web.json_response({"ok": False, "error": str(e)})
+    if not promo:
+        return web.json_response({"ok": False, "error": "Введіть промокод."})
+    return web.json_response({"ok": True, "code": promo.code, "discount": discount, "text": promo_text(promo)})
 
 
 async def post_waitlist(request: web.Request) -> web.Response:
@@ -332,6 +358,7 @@ def build_app(bot: Bot, bot_token: str) -> web.Application:
     app.router.add_post("/api/me", post_me)
     app.router.add_post("/api/bookings", post_booking)
     app.router.add_post("/api/waitlist", post_waitlist)
+    app.router.add_post("/api/promo", post_promo)
     from .admin_api import add_routes as add_admin_routes
     add_admin_routes(app)
     app.router.add_route("OPTIONS", "/{tail:.*}", lambda r: web.Response(status=204))

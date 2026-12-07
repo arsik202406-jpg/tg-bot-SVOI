@@ -146,6 +146,18 @@ CURRENCY = {"Швейцарія": "швейцарські франки (CHF) —
 _GUIDES_FILE = Path(__file__).resolve().parent / "data" / "guides.json"
 GUIDES: dict[str, dict] = json.loads(_GUIDES_FILE.read_text(encoding="utf-8")) if _GUIDES_FILE.exists() else {}
 
+# Приховувати точну завантаженість бусу від сторонніх (конкурентів): замість «вільно 3 з 8» — «є місця».
+HIDE_LOAD = True
+
+
+def seats_label(free: int, short: bool = False) -> str:
+    if free <= 0:
+        return "місць немає"
+    if not HIDE_LOAD:
+        return f"вільно {free}" if short else f"вільно {free} з {CAPACITY}"
+    return "останні місця" if free <= 2 else "є місця"
+
+
 _BASE_PRICE = {t["id"]: t["price"] for t in TRIPS}          # ціна з trips.json
 _JSON_CHILD = {t["id"]: t.get("child_price") for t in TRIPS}  # своя дитяча ціна з trips.json (якщо є)
 

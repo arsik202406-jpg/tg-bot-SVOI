@@ -30,6 +30,19 @@ async def book_kb(bot: Bot) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[IB(text="🚐 Забронювати", url=f"https://t.me/{me.username}?startapp")]])
 
 
+@router.message(F.text.in_({"/backup", "/export"}))
+async def cmd_backup(message: Message, bot: Bot):
+    """Термінова вигрузка всіх майбутніх бронювань у файл (на випадок, якщо щось зламається)."""
+    if not is_admin(message.from_user.id):
+        return
+    from aiogram.types import BufferedInputFile
+    from ..admin_api import export_csv
+    data, name, n = await export_csv("upcoming")
+    with keep():
+        await message.answer_document(BufferedInputFile(data, filename=name),
+                                      caption=f"📥 Усі майбутні бронювання: {n}. Відкривається в Excel.\n/backup — у будь-який момент.")
+
+
 @router.callback_query(kb.AdmCb.filter(F.action == "post"))
 async def cb_post(callback: CallbackQuery, state: FSMContext):
     if not is_admin(callback.from_user.id):

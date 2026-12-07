@@ -1,6 +1,6 @@
 import { CalendarCheck, MessageCircle, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { adminOverview, cancelBooking, childPrice, createBooking, DEMO, joinWaitlist, loadCatalog, loadMe, loadPrivacy, postcodeOk, updateAddress } from './api';
+import { type PromoResult, adminOverview, cancelBooking, childPrice, createBooking, DEMO, joinWaitlist, loadCatalog, loadMe, loadPrivacy, postcodeOk, updateAddress } from './api';
 import Admin from './components/Admin';
 import { PickupStep, ReviewStep, SeatStep, TripList, TripStep } from './components/steps';
 import { BottomBar, Header, Sheet, Stepper } from './components/ui';
@@ -141,11 +141,14 @@ export default function App() {
   const trip = catalog?.trips.find((t) => t.id === draft.tripId) ?? null;
   const departures = useMemo(() => catalog?.departures.filter((d) => d.trip_id === draft.tripId) ?? [], [catalog, draft.tripId]);
   const dep = departures.find((d) => d.id === draft.departureId) ?? null;
+  const [promo, setPromo] = useState<PromoResult | null>(null);
+  // кількість людей чи рейс змінились — знижку треба перевірити заново
+  useEffect(() => setPromo(null), [draft.departureId, draft.pax, draft.kids]);
   const total = useMemo(() => {
     if (!trip || !catalog) return null;
     const fee = draft.auto ? 0 : draft.seats.reduce((s, n) => s + (catalog.seats.find((x) => x.no === n)?.fee ?? 0), 0);
-    return trip.price * (draft.pax - draft.kids) + childPrice(trip) * draft.kids + fee;
-  }, [trip, catalog, draft]);
+    return trip.price * (draft.pax - draft.kids) + childPrice(trip) * draft.kids + fee - (promo?.discount ?? 0);
+  }, [trip, catalog, draft, promo]);
 
   const go = (n: number) => {
     haptic();
@@ -197,6 +200,7 @@ export default function App() {
         phone: draft.phone.trim(),
         name: draft.name.trim(),
         comment: draft.comment.trim(),
+        promo: promo?.code,
       });
       haptic('success');
       setDone({ code: res.code });
@@ -426,7 +430,7 @@ export default function App() {
         )}
         {step === 2 && dep && <SeatStep catalog={catalog} dep={dep} draft={draft} setDraft={setDraft} />}
         {step === 3 && <PickupStep catalog={catalog} draft={draft} setDraft={setDraft} />}
-        {step === 4 && trip && dep && total != null && <ReviewStep trip={trip} dep={dep} draft={draft} catalog={catalog} total={total} onPrivacy={openPrivacy} />}
+        {step === 4 && trip && dep && total != null && <ReviewStep trip={trip} dep={dep} draft={draft} catalog={catalog} total={total} onPrivacy={openPrivacy} promo={promo} onPromo={setPromo} />}
 
         {error && (
           <div role="alert" className="mt-4 rounded-2xl border-2 border-danger/40 bg-surface p-4 text-[15px] font-bold text-danger">

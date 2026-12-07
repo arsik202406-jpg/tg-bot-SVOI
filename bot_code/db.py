@@ -78,6 +78,8 @@ class Booking(Base):
     children: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)  # скільки з pax — діти до 12
     child_ages: Mapped[str | None] = mapped_column(String(32), nullable=True)        # "4,9"
     boarded: Mapped[str | None] = mapped_column(String(8), nullable=True)            # день поїздки: yes / noshow
+    promo_code: Mapped[str | None] = mapped_column(String(32), nullable=True)        # промокод, якщо був
+    discount: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)  # знижка за промокодом, €
 
     departure: Mapped[Departure] = relationship(back_populates="bookings", lazy="selectin")
 
@@ -158,6 +160,31 @@ class Driver(Base):
     username: Mapped[str | None] = mapped_column(String(64), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PromoCode(Base):
+    """Промокод: відсоток або сума; на одне місце чи на всю бронь; ліміт використань і термін."""
+    __tablename__ = "promo_codes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, index=True)  # завжди ВЕЛИКИМИ
+    percent: Mapped[int | None] = mapped_column(Integer, nullable=True)     # 30 = −30 %
+    amount: Mapped[int | None] = mapped_column(Integer, nullable=True)      # 10 = −10 €
+    scope: Mapped[str] = mapped_column(String(8), default="seat")           # seat — на одне місце, all — на всю бронь
+    once_per_user: Mapped[int] = mapped_column(Integer, default=1)          # один раз на людину
+    max_uses: Mapped[int | None] = mapped_column(Integer, nullable=True)    # скільки разів загалом (None — без ліміту)
+    uses: Mapped[int] = mapped_column(Integer, default=0)
+    valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    active: Mapped[int] = mapped_column(Integer, default=1)
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ClientNote(Base):
+    """Нотатка адміна про клієнта (ключ — телефон лише з цифр)."""
+    __tablename__ = "client_notes"
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class Inbox(Base):

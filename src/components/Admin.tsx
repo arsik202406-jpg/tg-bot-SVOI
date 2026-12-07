@@ -3,8 +3,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminBooking, adminInbox, adminOverview, adminPrice, adminReview } from '../api';
 import { haptic, onBackButton, openLink } from '../tg';
 import type { AdminBooking, AdminData, AdminDeparture, AdminInboxItem } from '../types';
+import { ClientsTab, PromosTab, SearchBox, SettingsTab } from './AdminExtra';
 
-type Tab = 'new' | 'deps' | 'wishes' | 'prices';
+type Tab = 'new' | 'deps' | 'clients' | 'wishes' | 'promos' | 'prices' | 'settings';
+type Range = 'upcoming' | 'past' | 'all';
 const WISH_KINDS = ['date_request', 'question', 'review', 'waitlist'] as const;
 const WISH_LABEL: Record<string, string> = { all: 'Усе', date_request: '📅 Дати', question: '💬 Питання', review: '⭐ Відгуки', waitlist: '🔔 Очікують' };
 
@@ -48,16 +50,18 @@ export default function Admin({ onClose }: { onClose: () => void }) {
   const [confirm, setConfirm] = useState<number | null>(null);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [toast, setToast] = useState('');
+  const [range, setRange] = useState<Range>('upcoming');
+  const [q, setQ] = useState('');
 
   const load = useCallback(async () => {
     try {
-      const d = await adminOverview();
+      const d = await adminOverview(range);
       setData(d);
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не вдалося завантажити');
     }
-  }, []);
+  }, [range]);
 
   useEffect(() => {
     load();
@@ -169,7 +173,7 @@ export default function Admin({ onClose }: { onClose: () => void }) {
     };
     const pct = Math.min(100, Math.round((d.busy / d.capacity) * 100));
     const low = d.busy < d.min_pax;
-    const isOpen = open === d.id;
+    const isOpen = open === d.id || Boolean(term && d.bookings.some(matchB));
     return (
       <div key={d.id} className="card overflow-hidden">
         <button type="button" onClick={() => setOpen(isOpen ? null : d.id)} className="w-full p-4 text-left" aria-expanded={isOpen}>
@@ -205,8 +209,8 @@ export default function Admin({ onClose }: { onClose: () => void }) {
                   <div className="mb-2 text-sm font-extrabold tracking-wide text-muted uppercase">
                     {g === 'going' ? '✅ Їдуть' : g === 'thinking' ? '🟡 Думають / не підтверджено' : '❌ Скасували / не поїдуть'} ({groups[g].length})
                   </div>
-                  <div className="space-y-2">
-                    {groups[g].map((b) => (
+                  <div className="grid gap-2 lg:grid-cols-2">
+                    {groups[g].filter((b) => !term || matchB(b) || d.label.toLowerCase().includes(term)).map((b) => (
                       <div key={b.id} className={`rounded-2xl bg-surface-2 p-3 ${g === 'cancelled' ? 'opacity-60' : ''}`}>
                         <div className="flex items-start justify-between gap-2">
                           <div className="text-[15px] font-extrabold">
@@ -221,6 +225,9 @@ export default function Admin({ onClose }: { onClose: () => void }) {
                         {b.children && <div className="text-sm font-semibold text-muted">{b.children}</div>}
                         {b.comment && <div className="text-sm font-semibold">💬 {b.comment}</div>}
                         {b.attend === 'asked' && <div className="text-sm font-bold text-warm">Ще не відповів, чи їде</div>}
+                        {b.promo_code && <div className="text-sm font-bold text-accent">🎟 {b.promo_code}</div>}
+                        {b.boarded === 'noshow' && <div className="text-sm font-bold text-danger">🚫 Не прийшов на посадку</div>}
+                        {b.boarded === 'yes' && <div className="text-sm font-bold text-accent">✅ Сів у бус</div>}
                         <Contact username={b.username} phone={b.phone} />
                         {g !== 'cancelled' && bookingActions(b)}
                       </div>
@@ -236,20 +243,30 @@ export default function Admin({ onClose }: { onClose: () => void }) {
     );
   };
 
+  const term = q.trim().toLowerCase();
+  const tDigits = term.replace(/\D/g, '');
+  const hit = (...parts: (string | null | undefined)[]) =>
+    !term || parts.some((x) => (x ?? '').toLowerCase().includes(term)) || (tDigits.length >= 3 && parts.some((x) => (x ?? '').replace(/\D/g, '').includes(tDigits)));
+  const matchB = (b: AdminBooking) => hit(b.name, b.phone, b.username, b.address, b.code, b.comment);
+  const matchI = (i: AdminInboxItem) => hit(i.name, i.phone, i.username, i.text, i.departure, i.trip?.title);
   const fresh = data?.inbox.filter((i) => !i.done) ?? [];
-  const newList = showDone ? data?.inbox ?? [] : fresh;
-  const wishes = (data?.inbox ?? []).filter((i) => (WISH_KINDS as readonly string[]).includes(i.kind) && (wish === 'all' || i.kind === wish));
+  const newList = (showDone ? data?.inbox ?? [] : fresh).filter(matchI);
+  const wishes = (data?.inbox ?? []).filter((i) => (WISH_KINDS as readonly string[]).includes(i.kind) && (wish === 'all' || i.kind === wish) && matchI(i));
+  const deps = (data?.departures ?? []).filter((d) => !term || d.label.toLowerCase().includes(term) || d.bookings.some(matchB));
 
   const tabs: { id: Tab; label: string; badge?: number }[] = [
     { id: 'new', label: 'Нове', badge: fresh.length },
     { id: 'deps', label: 'Рейси' },
+    { id: 'clients', label: 'Клієнти' },
     { id: 'wishes', label: 'Побажання' },
+    { id: 'promos', label: 'Промокоди' },
     { id: 'prices', label: 'Ціни' },
+    { id: 'settings', label: 'Налаштування' },
   ];
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-bg fade-in" role="dialog" aria-modal="true" aria-label="Адмін">
-      <div className="mx-auto w-full max-w-xl">
+      <div className="mx-auto w-full max-w-xl lg:max-w-6xl">
         <div className="flex items-center justify-between px-5 pt-4 pb-3">
           <h2 className="text-xl font-extrabold">⚙️ Адмін</h2>
           <div className="flex gap-2">
@@ -261,7 +278,7 @@ export default function Admin({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         </div>
-        <div className="flex gap-1.5 px-5 pb-3" role="tablist">
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-5 pt-1 pb-3" role="tablist">
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -269,7 +286,7 @@ export default function Admin({ onClose }: { onClose: () => void }) {
               role="tab"
               aria-selected={tab === t.id}
               onClick={() => (haptic('select'), setTab(t.id))}
-              className={`relative flex-1 rounded-xl py-2.5 text-[13.5px] font-extrabold transition-colors ${tab === t.id ? 'bg-ink text-bg' : 'bg-surface text-ink shadow-sm'}`}
+              className={`relative shrink-0 rounded-xl px-3.5 py-2.5 text-[13.5px] font-extrabold whitespace-nowrap transition-colors lg:flex-1 ${tab === t.id ? 'bg-ink text-bg' : 'bg-surface text-ink shadow-sm'}`}
             >
               {t.label}
               {t.badge ? <span className="absolute -top-1.5 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-black text-white">{t.badge}</span> : null}
@@ -279,7 +296,7 @@ export default function Admin({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-xl space-y-3 px-5 pb-16">
+        <div className="mx-auto max-w-xl space-y-3 px-5 pb-16 lg:max-w-6xl">
           {error && (
             <div className="card p-4 text-[15px] font-bold text-danger">
               {error}
@@ -290,10 +307,14 @@ export default function Admin({ onClose }: { onClose: () => void }) {
           )}
           {!data && !error && <div className="mx-auto mt-16 h-10 w-10 animate-spin rounded-full border-4 border-line border-t-accent" aria-label="Завантаження" />}
 
+          {data && ['new', 'deps', 'wishes'].includes(tab) && (
+            <SearchBox value={q} onChange={setQ} placeholder="Пошук: ім'я, телефон, адреса, номер броні" />
+          )}
+
           {data && tab === 'new' && (
             <>
               {newList.length === 0 && <p className="pt-10 text-center text-[16px] font-bold text-muted">🎉 Усе оброблено. Нових заявок немає.</p>}
-              {newList.map(inboxCard)}
+              <div className="grid gap-3 lg:grid-cols-2">{newList.map(inboxCard)}</div>
               {fresh.length > 1 && !showDone && (
                 <button type="button" disabled={busy !== null} onClick={() => run('all', () => adminInbox(fresh.filter((i) => i.kind !== 'booking').map((i) => i.id)), 'Позначено ✓')} className="w-full py-2 text-sm font-bold text-muted">
                   Позначити все, крім броней, обробленим
@@ -307,10 +328,31 @@ export default function Admin({ onClose }: { onClose: () => void }) {
 
           {data && tab === 'deps' && (
             <>
-              {data.departures.length === 0 && <p className="pt-10 text-center text-[16px] font-bold text-muted">Майбутніх рейсів немає. Додайте дати в боті: /admin → «Додати дати поїздок».</p>}
-              {data.departures.map(depCard)}
+              <div className="flex gap-1.5">
+                {(
+                  [
+                    ['upcoming', 'Майбутні'],
+                    ['past', 'Минулі'],
+                    ['all', 'Усі'],
+                  ] as const
+                ).map(([k, l]) => (
+                  <button key={k} type="button" onClick={() => setRange(k)} className={`flex-1 rounded-xl py-2.5 text-sm font-extrabold lg:flex-none lg:px-6 ${range === k ? 'bg-accent text-accent-ink' : 'bg-surface shadow-sm'}`}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+              {deps.length === 0 && (
+                <p className="pt-10 text-center text-[16px] font-bold text-muted">
+                  {term ? 'Нічого не знайдено.' : range === 'past' ? 'Минулих рейсів ще немає.' : 'Майбутніх рейсів немає. Додайте дати в боті: /admin → «Додати дати поїздок».'}
+                </p>
+              )}
+              {deps.map(depCard)}
             </>
           )}
+
+          {data && tab === 'clients' && <ClientsTab run={run} />}
+          {data && tab === 'promos' && <PromosTab promos={data.promos ?? []} run={run} />}
+          {data && tab === 'settings' && <SettingsTab hideLoad={data.hide_load ?? true} run={run} />}
 
           {data && tab === 'wishes' && (
             <>
@@ -322,7 +364,7 @@ export default function Admin({ onClose }: { onClose: () => void }) {
                 ))}
               </div>
               {wishes.length === 0 && <p className="pt-8 text-center text-[15px] font-bold text-muted">Поки нічого.</p>}
-              {wishes.map(inboxCard)}
+              <div className="grid gap-3 lg:grid-cols-2">{wishes.map(inboxCard)}</div>
             </>
           )}
 

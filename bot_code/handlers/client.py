@@ -359,7 +359,7 @@ async def start_booking(message: Message, state: FSMContext, dep_id: int):
     await state.set_state(Book.pax)
     await message.answer(
         f"<b>{trip['flag']} {escape(trip['short_title'])}</b>, {cat.fmt_departure(dep.date, trip['days'])}\n\n"
-        f"<b>Скільки людей поїде?</b> Разом із дітьми (вільно місць: {free})",
+        f"<b>Скільки людей поїде?</b> Разом із дітьми ({cat.seats_label(free)})",
         reply_markup=kb.pax_kb(free),
     )
 
