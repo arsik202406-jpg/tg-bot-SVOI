@@ -1,5 +1,5 @@
 import { Baby, Bell, CalendarPlus, Check, ChevronDown, Clock, MapPin, Minus, Phone, Plus, Share2, Star, Users } from 'lucide-react';
-import { childMaxAge, childPrice, postcodeOk, sendDateRequest } from '../api';
+import { checkPromo, childMaxAge, childPrice, postcodeOk, sendDateRequest, type PromoResult } from '../api';
 import { useState } from 'react';
 import type { Catalog, Departure, Draft, Trip } from '../types';
 import { haptic, openLink, requestPhone, tg } from '../tg';
@@ -107,7 +107,7 @@ export function TripList({ catalog, onPick }: { catalog: Catalog; onPick: (t: Tr
           <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1.5 text-sm font-bold text-accent">
             {d ? (
               <>
-                <Clock size={15} /> {d.label} · вільно {d.free}
+                <Clock size={15} /> {d.label} · {d.free_label ?? `вільно ${d.free}`}
               </>
             ) : (
               <>
@@ -269,10 +269,10 @@ export function TripStep({ trip, catalog, departures, draft, setDraft, onWaitlis
                 <div className="flex items-center justify-between">
                   <span className="text-[17px] font-extrabold">{d.label}</span>
                   <span className={`text-sm font-bold ${d.free <= 2 ? 'text-warm' : 'text-muted'}`}>
-                    {d.free > 0 ? `вільно ${d.free} з 8` : 'місць немає'}
+                    {d.free_label ?? (d.free > 0 ? `вільно ${d.free} з 8` : 'місць немає')}
                   </span>
                 </div>
-                {d.free > 0 && (d.booked ?? 0) < minPax && (
+                {d.free > 0 && d.booked != null && d.booked < minPax && (
                   <div className="mt-1 text-[13px] font-semibold text-muted">
                     {(d.booked ?? 0) === 0 ? `Станьте першим — їдемо від ${minPax} людей` : `Ще ${minPax - (d.booked ?? 0)} — і поїздка гарантована`}
                   </div>
@@ -620,7 +620,66 @@ export function PickupStep({ catalog, draft, setDraft }: { catalog: Catalog; dra
 
 // ---------- Крок 5: перевірка ----------
 
-export function ReviewStep({ trip, dep, draft, catalog, total, onPrivacy }: { trip: Trip; dep: Departure; draft: Draft; catalog: Catalog; total: number; onPrivacy: () => void }) {
+function PromoBox({ dep, draft, promo, onPromo }: { dep: Departure; draft: Draft; promo: PromoResult | null; onPromo: (p: PromoResult | null) => void }) {
+  const [code, setCode] = useState(promo?.code ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState(Boolean(promo));
+  if (promo) {
+    return (
+      <div className="card flex items-center justify-between gap-3 p-4">
+        <div className="text-[15px] font-bold">
+          🎟 Промокод <span className="text-accent">{promo.code}</span>
+          <div className="text-[13px] font-semibold text-muted">{promo.text}</div>
+        </div>
+        <button type="button" onClick={() => onPromo(null)} className="text-sm font-bold text-muted underline">
+          Прибрати
+        </button>
+      </div>
+    );
+  }
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="w-full py-1 text-[15px] font-bold text-accent">
+        🎟 Маю промокод
+      </button>
+    );
+  }
+  const apply = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      onPromo(await checkPromo(code.trim(), dep.id, draft.pax, draft.kids, draft.phone));
+      haptic('success');
+    } catch (e) {
+      haptic('error');
+      setError(e instanceof Error ? e.message : 'Не вдалося перевірити код');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="card p-4">
+      <div className="flex gap-2">
+        <input
+          className="field flex-1 uppercase"
+          placeholder="Промокод, напр. СВОЇ"
+          value={code}
+          autoFocus
+          aria-label="Промокод"
+          onChange={(e) => setCode(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && code.trim() && apply()}
+        />
+        <button type="button" disabled={!code.trim() || busy} onClick={apply} className="rounded-2xl bg-accent px-4 text-[15px] font-extrabold text-accent-ink disabled:opacity-40">
+          {busy ? '…' : 'OK'}
+        </button>
+      </div>
+      {error && <p className="mt-2 text-sm font-bold text-danger">{error}</p>}
+    </div>
+  );
+}
+
+export function ReviewStep({ trip, dep, draft, catalog, total, onPrivacy, promo, onPromo }: { trip: Trip; dep: Departure; draft: Draft; catalog: Catalog; total: number; onPrivacy: () => void; promo: PromoResult | null; onPromo: (p: PromoResult | null) => void }) {
   const city = catalog.pickup_cities.find((c) => c.id === draft.city)?.name ?? draft.city;
   const fee = draft.auto ? 0 : draft.seats.reduce((s, n) => s + (catalog.seats.find((x) => x.no === n)?.fee ?? 0), 0);
   const rows: [string, string][] = [
@@ -665,11 +724,18 @@ export function ReviewStep({ trip, dep, draft, catalog, total, onPrivacy }: { tr
             <span>{fee} €</span>
           </div>
         )}
+        {promo && (
+          <div className="flex justify-between text-accent">
+            <span>🎟 {promo.code}</span>
+            <span>−{promo.discount} €</span>
+          </div>
+        )}
         <div className="flex justify-between border-t border-line pt-2 text-lg font-extrabold">
           <span>Разом</span>
           <span>{total} €</span>
         </div>
       </div>
+      <PromoBox dep={dep} draft={draft} promo={promo} onPromo={onPromo} />
       <p className="rounded-2xl bg-accent-soft p-4 text-[15px] leading-snug font-semibold">
         {trip.days > 1
           ? '🏨 Менеджер зв’яжеться щодо передоплати за готель, решта — при посадці.'

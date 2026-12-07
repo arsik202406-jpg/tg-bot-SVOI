@@ -131,7 +131,7 @@ def trip_kb(trip_id: str, deps: list[tuple[int, str, int]], photos: int = 0) -> 
         kb.append([IB(text=f"🖼 Більше фото ({photos})", callback_data=GalleryCb(trip=trip_id).pack())])
     for dep_id, label, free in deps:
         if free > 0:
-            kb.append([IB(text=f"📅 {label} · вільно {free}", callback_data=DepCb(dep=dep_id).pack())])
+            kb.append([IB(text=f"📅 {label} · {cat.seats_label(free, short=True)}", callback_data=DepCb(dep=dep_id).pack())])
         else:
             kb.append([IB(text=f"📅 {label} · місць немає", callback_data=WaitCb(trip=trip_id).pack())])
     if not deps or all(f <= 0 for _, _, f in deps):

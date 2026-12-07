@@ -162,7 +162,7 @@ async def _dynamic_prompt(user_id: int, first_name: str, username: str | None) -
         for d in deps:
             t = cat.TRIPS_BY_ID.get(d.trip_id, {})
             lines.append(f"departure_id={d.id} | {t.get('short_title', d.trip_id)} | "
-                         f"{cat.fmt_departure(d.date, t.get('days', 1))} | вільно {free_count(d)} з {cat.CAPACITY}")
+                         f"{cat.fmt_departure(d.date, t.get('days', 1))} | {cat.seats_label(free_count(d))}")
         lines += ["", "# КЛІЄНТ", f"Ім'я в Telegram: {first_name}" + (f" (@{username})" if username else "")]
         if cust and (cust.phone or cust.address):
             lines.append(f"Збережено з минулого разу: телефон {cust.phone or '—'}, {cust.city or ''} {cust.address or ''}"

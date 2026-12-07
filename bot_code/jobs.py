@@ -125,6 +125,25 @@ async def _departure_jobs(bot: Bot, dep: Departure, now: datetime) -> None:
                     lines += [f"• {escape(b.name)} — <code>{escape(b.phone)}</code>" for b in silent]
                     await notify_admins(bot, "\n".join(lines))
 
+    # 4b) Напередодні о 20:00: резервний файл рейсу адміну — якщо бот ляже, можна працювати вручну
+    if any(b.attend != "no" for b in bookings) and at(eve, 20) <= now < at(dep.date, 6):
+        async with Session() as s:
+            first = await job_done(s, f"eve_backup:{dep.id}")
+        if first:
+            from .services import manifest_csv
+            async with Session() as s:
+                d2 = await s.get(Departure, dep.id)
+                await s.refresh(d2, ["bookings"])
+                data = manifest_csv(d2)
+            for admin_id in settings.admin_ids:
+                try:
+                    await bot.send_document(
+                        admin_id, BufferedInputFile(data, filename=f"svoi_{dep.date.isoformat()}_{dep.trip_id}.csv"),
+                        caption=f"💾 Резервна копія на завтра: {label}\nУсі адреси, телефони й час посадки — "
+                                "на випадок, якщо бот раптом не працюватиме.")
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Резервна копія рейсу: %s", e)
+
     # 5) Напередодні о 18:00: група поїздки + пам'ятка (час посадки, погода, що взяти) з посиланням на групу
     active = [b for b in bookings if b.attend != "no"]
     if active and at(eve, 18) <= now < at(dep.date, 6) and dep.status != "cancelled":

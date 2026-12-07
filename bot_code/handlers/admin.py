@@ -492,7 +492,7 @@ async def cb_announce(callback: CallbackQuery, callback_data: kb.AdmCb, bot: Bot
         f"<b>{trip['flag']} {escape(trip['title'])}</b>\n"
         f"📅 {cat.fmt_departure(dep.date, trip['days'])} · 💶 {trip['price']} €\n\n"
         + "\n".join(f"• {escape(h)}" for h in trip.get("highlights", [])[:4])
-        + f"\n\n🏠 Забираємо від дому: Саарланд, Трір, Люксембург\n🚐 Вільних місць: {free} з 8"
+        + f"\n\n🏠 Забираємо від дому: Саарланд, Трір, Люксембург\n🚐 {cat.seats_label(free).capitalize()}"
     )
     markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
         text="💺 Забронювати місце", url=f"https://t.me/{me.username}?start=dep_{dep.id}")]])

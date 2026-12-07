@@ -24,7 +24,8 @@ export interface Departure {
   date: string;
   label: string;
   free: number;
-  booked?: number;
+  free_label?: string;
+  booked?: number | null;
   taken: number[];
   status: string;
 }
@@ -51,6 +52,7 @@ export interface Catalog {
   manager: string;
   van_photos?: string[];
   min_pax?: number;
+  hide_load?: boolean;
   bot_username?: string;
   reviews?: Record<string, { avg: number; count: number; items: { name: string; rating: number; text: string }[] }>;
 }
@@ -138,6 +140,8 @@ export interface AdminBooking {
   source: string;
   created: string | null;
   group: 'going' | 'thinking' | 'cancelled';
+  promo_code?: string | null;
+  boarded?: string | null;
 }
 
 export interface AdminDeparture {
@@ -166,9 +170,56 @@ export interface AdminPrice {
   days: number;
 }
 
+export interface AdminPromo {
+  id: number;
+  code: string;
+  percent: number | null;
+  amount: number | null;
+  scope: 'seat' | 'all';
+  once_per_user: boolean;
+  max_uses: number | null;
+  uses: number;
+  valid_until: string | null;
+  active: boolean;
+  note: string | null;
+}
+
+export interface AdminClientTrip {
+  booking_id: number;
+  code: string;
+  date: string | null;
+  trip: string;
+  pax: number;
+  price: number;
+  paid: boolean;
+  status: string;
+  promo: string | null;
+  comment: string | null;
+}
+
+export interface AdminClient {
+  key: string;
+  name: string;
+  phone: string;
+  username: string | null;
+  user_id: number | null;
+  city: string;
+  address: string;
+  trips: AdminClientTrip[];
+  spent: number;
+  count: number;
+  cancelled: number;
+  noshow: number;
+  last: string | null;
+  note: string;
+  reviews: { rating: number; text: string | null; trip: string }[];
+}
+
 export interface AdminData {
   inbox: AdminInboxItem[];
   departures: AdminDeparture[];
   prices: AdminPrice[];
+  promos?: AdminPromo[];
+  hide_load?: boolean;
   new_count: number;
 }

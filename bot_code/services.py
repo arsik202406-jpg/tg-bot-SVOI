@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import catalog as cat
 from .config import settings
-from .db import Booking, Customer, Departure, SeatHold, taken_seats
+from .db import Booking, Customer, Departure, PromoCode, SeatHold, taken_seats
 
 log = logging.getLogger(__name__)
 
@@ -83,13 +83,17 @@ def departure_label(dep: Departure) -> str:
 
 def departure_public(dep: Departure) -> dict:
     trip = cat.TRIPS_BY_ID.get(dep.trip_id, {})
+    free = free_count(dep)
+    hide = cat.HIDE_LOAD
     return {
         "id": dep.id,
         "trip_id": dep.trip_id,
         "date": dep.date.isoformat(),
         "label": cat.fmt_departure(dep.date, trip.get("days", 1)),
-        "free": free_count(dep),
-        "booked": cat.CAPACITY - free_count(dep),
+        # у режимі приватності точне число не віддаємо: лише «багато» (8) або 1–2 останні місця
+        "free": free if not hide or free <= 2 else cat.CAPACITY,
+        "free_label": cat.seats_label(free),
+        "booked": None if hide else cat.CAPACITY - free,
         "taken": taken_from_bookings(dep),
         "status": dep.status,
     }
@@ -121,6 +125,47 @@ async def load_booking(session: AsyncSession, booking_id: int) -> Booking | None
         select(Booking).where(Booking.id == booking_id)
         .options(selectinload(Booking.departure).selectinload(Departure.bookings))
         .execution_options(populate_existing=True))
+
+
+def digits(phone: str | None) -> str:
+    return "".join(ch for ch in (phone or "") if ch.isdigit())[-12:]
+
+
+def promo_discount(promo: PromoCode, trip: dict, pax: int, children: int, total: int) -> int:
+    """Скільки € знижки дає промокод для цієї броні."""
+    adults = max(pax - children, 0)
+    one = trip["price"] if adults else trip["price"] - cat.child_discount(trip)  # одне місце (доросле, якщо є)
+    base = one if promo.scope == "seat" else total
+    d = round(base * promo.percent / 100) if promo.percent else (promo.amount or 0)
+    if promo.amount and promo.scope == "all" and not promo.percent:
+        d = promo.amount
+    return max(0, min(d, base, total))
+
+
+async def check_promo(session: AsyncSession, code: str | None, trip: dict, pax: int, children: int, total: int,
+                      user_id: int | None, phone: str | None) -> tuple[PromoCode | None, int]:
+    code = (code or "").strip().upper()
+    if not code:
+        return None, 0
+    promo = await session.scalar(select(PromoCode).where(PromoCode.code == code))
+    if not promo or not promo.active:
+        raise BookingError("Такого промокоду немає або він уже не діє.")
+    if promo.valid_until and promo.valid_until < cat.today():
+        raise BookingError("Термін дії промокоду закінчився.")
+    if promo.max_uses is not None and promo.uses >= promo.max_uses:
+        raise BookingError("Промокод уже використали максимальну кількість разів.")
+    if promo.once_per_user:
+        tail = digits(phone)[-9:]
+        prev = await session.scalars(select(Booking).where(Booking.promo_code == code, Booking.status != "cancelled"))
+        for b in prev:
+            if (user_id and b.user_id == user_id) or (len(tail) >= 7 and digits(b.phone)[-9:] == tail):
+                raise BookingError("Ви вже використали цей промокод 🙂")
+    return promo, promo_discount(promo, trip, pax, children, total)
+
+
+def promo_text(promo: PromoCode) -> str:
+    what = f"−{promo.percent} %" if promo.percent else f"−{promo.amount} €"
+    return what + (" на одне місце" if promo.scope == "seat" else " на всю бронь")
 
 
 def price_for(trip: dict, pax: int, seats: list[int], auto: bool, children: int = 0) -> int:
@@ -161,7 +206,7 @@ async def create_booking(
     name: str, phone: str, city: str, address: str, user_id: int | None = None,
     username: str | None = None, comment: str | None = None, source: str = "bot",
     postcode: str | None = None, district: str | None = None,
-    children: int = 0, child_ages: list[int] | str | None = None,
+    children: int = 0, child_ages: list[int] | str | None = None, promo: str | None = None,
 ) -> Booking:
     dep = await session.get(Departure, departure_id)
     if not dep or dep.status != "open" or dep.date < cat.today():
@@ -196,12 +241,26 @@ async def create_booking(
         if busy:
             raise BookingError(f"Місце {', '.join(map(str, busy))} щойно зайняли. Оберіть, будь ласка, інше.")
 
+    total = price_for(trip, pax, seats, auto, children)
+    promo_row, discount = await check_promo(session, promo, trip, pax, children, total, user_id, phone)
+    if not promo_row and comment:  # «напишіть у коментарі СВОЇ» — код у коментарі теж спрацьовує
+        import re as _re
+        words = {w.upper() for w in _re.findall(r"[\w\-]{3,32}", comment)}
+        if words:
+            found = list(await session.scalars(select(PromoCode.code).where(PromoCode.code.in_(words), PromoCode.active == 1)))
+            for code in found:
+                try:
+                    promo_row, discount = await check_promo(session, code, trip, pax, children, total, user_id, phone)
+                    break
+                except BookingError:
+                    continue
     booking = Booking(
         departure_id=dep.id, user_id=user_id, name=name, username=username, phone=phone,
         city=city, address=address, postcode=clean_postcode(postcode) or None,
         district=(district or "").strip()[:80] or None,
         pax=pax, seats=",".join(map(str, seats)), auto_seats=int(auto),
-        price_total=price_for(trip, pax, seats, auto, children), comment=(comment or "").strip()[:500] or None,
+        price_total=total - discount, promo_code=promo_row.code if promo_row else None, discount=discount,
+        comment=(comment or "").strip()[:500] or None,
         source=source, children=children, child_ages=",".join(map(str, ages)) or None,
     )
     session.add(booking)
@@ -210,6 +269,8 @@ async def create_booking(
         booking.code = f"SVOI-{booking.id:04d}"
         for s in seats:
             session.add(SeatHold(departure_id=dep.id, seat_no=s, booking_id=booking.id))
+        if promo_row:
+            promo_row.uses += 1
         await session.flush()
     except IntegrityError:
         await session.rollback()
@@ -284,7 +345,8 @@ def booking_client_text(b: Booking) -> str:
         + (f"{children_text(b)}\n" if b.children else "") +
         f"📍 Звідки забрати: {escape(b.city)}, {escape(full_address(b))}\n"
         f"📞 {escape(b.phone)}\n"
-        f"💶 До сплати: <b>{b.price_total} €</b>\n"
+        f"💶 До сплати: <b>{b.price_total} €</b>"
+        + (f" (промокод {escape(b.promo_code)}: −{b.discount} €)" if b.promo_code else "") + "\n"
         f"Номер броні: <code>{b.code}</code>"
     )
 
@@ -304,7 +366,7 @@ def booking_admin_text(b: Booking, title: str = "🆕 Нова заявка") ->
         f"📍 {escape(b.city)}: {escape(full_address(b))}\n"
         f"👥 {b.pax} · місця {seats_text(b)}\n"
         + (f"{children_text(b)}\n" if b.children else "") +
-        f"💶 {b.price_total} €\n"
+        f"💶 {b.price_total} €" + (f" · 🎟 {escape(b.promo_code)} −{b.discount} €" if b.promo_code else "") + "\n"
         f"Статус: {STATUS_UA.get(b.status, b.status)}"
     )
     if b.comment:
@@ -407,12 +469,12 @@ def manifest_csv(dep: Departure) -> bytes:
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
     w.writerow(["Порядок", "Час посадки", "Бронь", "Статус", "Ім'я", "Telegram", "Телефон", "Місто", "Адреса", "Індекс", "Район",
-                "Пасажирів", "Дітей", "Вік дітей", "Місця", "Сума €", "Оплачено", "Участь", "Коментар", "Джерело"])
+                "Пасажирів", "Дітей", "Вік дітей", "Місця", "Сума €", "Промокод", "Оплачено", "Участь", "Коментар", "Джерело"])
     for b in sorted(active_bookings(dep), key=lambda b: (b.pickup_order or 99, b.id)):
         w.writerow([b.pickup_order or "", b.pickup_time or "", b.code, STATUS_UA.get(b.status, b.status), b.name,
                     f"@{b.username}" if b.username else "", b.phone, b.city, b.address, b.postcode or "", b.district or "",
                     b.pax, b.children or 0, b.child_ages or "", seats_text(b),
-                    b.price_total, "так" if b.paid else "ні", {"yes": "їде", "no": "не їде", "asked": "не відповів"}.get(b.attend or "", ""),
+                    b.price_total, f"{b.promo_code} −{b.discount}€" if b.promo_code else "", "так" if b.paid else "ні", {"yes": "їде", "no": "не їде", "asked": "не відповів"}.get(b.attend or "", ""),
                     b.comment or "", b.source])
     return ("﻿" + buf.getvalue()).encode("utf-8")  # BOM, щоб Excel правильно показав кирилицю
 

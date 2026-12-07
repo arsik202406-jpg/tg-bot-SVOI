@@ -1,5 +1,5 @@
-import type { AdminData, Catalog, Departure, MyBooking, SavedContact } from './types';
-import { demoAdmin } from './demoAdmin';
+import type { AdminClient, AdminData, Catalog, Departure, MyBooking, SavedContact } from './types';
+import { demoAdmin, demoClients } from './demoAdmin';
 import { tg } from './tg';
 import demoTrips from '../bot_code/data/trips.json';
 
@@ -90,6 +90,24 @@ export interface BookingPayload {
   phone: string;
   name: string;
   comment: string;
+  promo?: string;
+}
+
+export interface PromoResult {
+  code: string;
+  discount: number;
+  text: string;
+}
+
+export async function checkPromo(code: string, departureId: number, pax: number, children: number, phone: string): Promise<PromoResult> {
+  if (DEMO) {
+    if (code.trim().toUpperCase() !== 'СВОЇ') throw new Error('Такого промокоду немає або він уже не діє.');
+    return { code: 'СВОЇ', discount: 27, text: '−30 % на одне місце' };
+  }
+  const res = await request<{ ok: boolean; error?: string } & PromoResult>('/api/promo', {
+    code, departure_id: departureId, pax, children, phone, initData: initData(),
+  });
+  return res;
 }
 
 export async function createBooking(p: BookingPayload): Promise<{ code: string; total: number; seats: number[] }> {
@@ -149,9 +167,34 @@ export function childMaxAge(trip: { child_max_age?: number }): number {
 
 // ---------- Адмін-сторінка ----------
 
-export async function adminOverview(): Promise<AdminData> {
-  if (DEMO) return demoAdmin();
-  return request<AdminData>('/api/admin/overview');
+export async function adminOverview(range: 'upcoming' | 'past' | 'all' = 'upcoming'): Promise<AdminData> {
+  if (DEMO) return demoAdmin(range);
+  return request<AdminData>(`/api/admin/overview?range=${range}`);
+}
+
+export async function adminClients(): Promise<AdminClient[]> {
+  if (DEMO) return demoClients();
+  return (await request<{ clients: AdminClient[] }>('/api/admin/clients')).clients;
+}
+
+export async function adminNote(key: string, note: string): Promise<void> {
+  if (DEMO) return;
+  await request('/api/admin/client-note', { key, note, initData: initData() });
+}
+
+export async function adminPromo(body: Record<string, unknown>): Promise<void> {
+  if (DEMO) return;
+  await request('/api/admin/promo', { ...body, initData: initData() });
+}
+
+export async function adminSettings(body: { hide_load?: boolean }): Promise<void> {
+  if (DEMO) return;
+  await request('/api/admin/settings', { ...body, initData: initData() });
+}
+
+export async function adminExport(what: 'upcoming' | 'all'): Promise<number> {
+  if (DEMO) return 12;
+  return (await request<{ count: number }>('/api/admin/export', { what, initData: initData() })).count;
 }
 
 export async function adminInbox(ids: number[], done = true): Promise<void> {
