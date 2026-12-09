@@ -95,9 +95,7 @@ def group_welcome_kb(bot_username: str) -> InlineKeyboardMarkup:
 
 @router.message(F.new_chat_members)
 async def on_member_join(message: Message, bot: Bot):
-    users = [u for u in message.new_chat_members if not u.is_bot]
-    if users:
-        await _welcome(bot, message.chat, users)
+    await remember_chat(message.chat)  # вітання вимкнено на прохання власника — лише прибираємо системне повідомлення
     try:  # прибираємо системне «X вступив у групу», щоб не засмічувати чат
         await message.delete()
     except Exception:  # noqa: BLE001
