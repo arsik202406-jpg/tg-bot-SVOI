@@ -28,6 +28,9 @@ def remember_photo(rel: str | None, message) -> None:
     if rel and message is not None and getattr(message, "photo", None):
         _file_ids[rel] = message.photo[-1].file_id
 
+# Реальні фото нашого бусу (номер заблюрено) — у боті й застосунку
+VAN_PHOTOS = ["van/1.jpg", "van/2.jpg"]
+
 CAPACITY = 8
 
 # Схема салону Opel Vivaro: 2 + 3 + 3. fee — доплата за вибір саме цього місця.
