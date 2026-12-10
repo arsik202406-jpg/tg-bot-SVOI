@@ -151,11 +151,16 @@ async def cb_van_photos(callback: CallbackQuery):
     await callback.answer()
     async with Session() as s:
         items = await media_list(s, "van")
-    if not items:
+    static = [rel for rel in cat.VAN_PHOTOS if (cat.PUBLIC_DIR / rel).exists()]
+    album = [InputMediaPhoto(media=cat.photo_input(rel)) for rel in static]
+    album += [(InputMediaVideo if m.kind == "video" else InputMediaPhoto)(media=m.file_id) for m in items]
+    album = album[:10]
+    if not album:
         return await callback.message.answer("Фото нашого мінівена Opel Vivaro скоро з'являться тут 🚐")
-    album = [(InputMediaVideo if m.kind == "video" else InputMediaPhoto)(media=m.file_id) for m in items[:10]]
-    album[0].caption = "🚐 Наш Opel Vivaro: 8 зручних місць, клімат-контроль, USB-зарядки"
-    await callback.message.answer_media_group(album)
+    album[0].caption = "🚐 Наш Opel Vivaro: 8 зручних місць, тонування, ISOFIX і дитячі крісла"
+    sent = await callback.message.answer_media_group(album)
+    for rel, msg in zip(static, sent):
+        cat.remember_photo(rel, msg)
     await callback.message.answer("Готові поїхати? 👇", reply_markup=kb.InlineKeyboardMarkup(inline_keyboard=[
         [kb.IB(text="🗺 Поїздки та дати", callback_data=kb.StepCb(action="to_trips").pack())],
         [kb.home_button()]]))
