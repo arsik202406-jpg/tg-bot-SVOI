@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path
 from urllib.parse import quote
 from html import escape
 
@@ -10,7 +11,7 @@ from aiogram import Bot, F, Router
 from aiogram.filters import CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InputMediaPhoto, Message, ReplyKeyboardRemove
+from aiogram.types import CallbackQuery, FSInputFile, InputMediaPhoto, Message, ReplyKeyboardRemove
 from sqlalchemy import select
 
 from .. import catalog as cat
@@ -103,6 +104,10 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
         await send_trip_card(message, payload[5:])
 
 
+BRAND_CARD = Path(__file__).resolve().parent.parent / "assets" / "welcome.jpg"
+_brand_card_id: str | None = None
+
+
 async def send_welcome(message: Message):
     """Привітання з фото/відео (якщо адмін завантажив його в /admin → 🖼 Фото і відео)."""
     async with Session() as s:
@@ -117,6 +122,16 @@ async def send_welcome(message: Message):
             return await message.answer_animation(m.file_id, caption=WELCOME, reply_markup=kb.main_kb())
     except Exception as e:  # noqa: BLE001
         log.warning("Привітальне медіа: %s", e)
+    # Фірмова картка з логотипом (якщо адмін не завантажив свого фото/відео).
+    global _brand_card_id
+    try:
+        photo = _brand_card_id or FSInputFile(BRAND_CARD)
+        sent = await message.answer_photo(photo, caption=WELCOME, reply_markup=kb.main_kb())
+        if not _brand_card_id and sent.photo:
+            _brand_card_id = sent.photo[-1].file_id
+        return sent
+    except Exception as e:  # noqa: BLE001
+        log.warning("Фірмова картка: %s", e)
     await message.answer(WELCOME, reply_markup=kb.main_kb())
 
 
