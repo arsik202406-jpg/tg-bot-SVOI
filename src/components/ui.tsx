@@ -7,10 +7,13 @@ export function Header({ theme, onTheme, onMy, myCount, onAdmin, adminCount }: {
   return (
     <header className="flex items-center justify-between px-5 pt-4 pb-2">
       <div className="leading-tight">
-        <div className="text-[22px] font-extrabold tracking-tight">
-          SVOI<span className="text-accent">.</span>travel
-        </div>
-        <div className="text-[13px] font-semibold text-muted">Поїздки по Європі на мінівені</div>
+        <img
+          src={theme === 'dark' ? './brand/logo-on-dark.png' : './brand/logo-on-light.png'}
+          alt="SVOI Travel"
+          className="h-9 w-auto select-none"
+          draggable={false}
+        />
+        <div className="mt-1 text-[13px] font-semibold text-muted">Поїздки по Європі зі своїми</div>
       </div>
       <div className="flex items-center gap-2">
         {onAdmin && (
