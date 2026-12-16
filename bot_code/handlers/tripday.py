@@ -287,7 +287,7 @@ def driver_notes(dep: Departure) -> str:
     why = cat.closed_reason(trip, dep.date)
     if why:
         items.insert(0, f"Цього дня: {why[0]}")
-    return ("\n\n<b>🔧 Перевірте:</b>\n" + "\n".join(f"• {escape(i)}" for i in items)) if items else ""
+    return ("\n\n<b>🔧 Перевірте:</b>\n" + "\n".join(f"• {escape(i, quote=False)}" for i in items)) if items else ""
 
 
 async def morning_driver(bot: Bot, dep_id: int) -> None:
@@ -306,7 +306,7 @@ async def morning_driver(bot: Bot, dep_id: int) -> None:
     await notify_admins(bot, (
         f"🌅 <b>Доброго ранку! Сьогодні поїздка</b>\n{escape(departure_label(dep))}\n"
         f"Пасажирів: {pax} · зупинок: {len(order)}\n"
-        f"Перша: {first.pickup_time or ''} {escape(first.name)} — {escape(full_address(first))}"
+        f"Перша: {(first.pickup_time + ' ') if first.pickup_time else ''}{escape(first.name)} — {escape(full_address(first))}"
         + driver_notes(dep)),
         InlineKeyboardMarkup(inline_keyboard=[[IB(text="▶️ Режим водія", callback_data=f"drv:open:{dep_id}")]]))
     if dep.driver_id:
@@ -517,6 +517,7 @@ def guide_posts(trip: dict, dep: Departure, weather: str) -> list[dict]:
     why = cat.closed_reason(trip, dep.date)
     if why:
         notes.insert(0, f"⚠️ Цього дня: {why[0]}.")
+    head += ["", cat.included_text(trip)]
     if notes:
         head += ["", "<b>⚠️ Важливо знати</b>"] + [escape(n, quote=False) for n in notes]
     if weather:
@@ -657,6 +658,11 @@ async def group_reminder(bot: Bot, dep_id: int, kind: str) -> None:
         "cleanup": ("⏰ <b>Нагадування:</b> сьогодні о 21:00 групу буде очищено — усі фото, відео й повідомлення зникнуть.\n"
                     "Встигніть завантажити собі все потрібне 📲\n\n"
                     "Сподобалась поїздка? Ми надішлемо вам коротке опитування — будемо дуже вдячні за відгук ⭐"),
+        "morning": ("🙏 <b>Дякуємо, що були з нами!</b> Сподіваємось, усі добре відпочили після дороги 😴\n"
+                    "Діліться тут фото й враженнями 📸\n\n"
+                    "⚠️ Сьогодні о 21:00 групу буде очищено: усі повідомлення й фото зникнуть, а учасників буде прибрано. "
+                    "Збережіть собі все, що хочете залишити 📲\n\n"
+                    "Ми надішлемо вам коротке опитування — будемо дуже вдячні за відгук ⭐"),
     }
     await post_to_group(bot, dep_id, texts[kind])
 
