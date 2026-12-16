@@ -518,7 +518,7 @@ def guide_posts(trip: dict, dep: Departure, weather: str) -> list[dict]:
     if why:
         notes.insert(0, f"⚠️ Цього дня: {why[0]}.")
     if notes:
-        head += ["", "<b>ℹ️ Корисно знати</b>"] + [escape(n, quote=False) for n in notes]
+        head += ["", "<b>⚠️ Важливо знати</b>"] + [escape(n, quote=False) for n in notes]
     if weather:
         head += ["", weather]
     head += ["", "<b>🎒 Не забудьте</b>", checklist(trip), "", CLEANUP_NOTE]
