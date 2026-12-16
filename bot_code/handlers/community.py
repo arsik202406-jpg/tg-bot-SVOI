@@ -75,7 +75,8 @@ async def on_bot_status(event: ChatMemberUpdated, bot: Bot):
         return
     await remember_chat(event.chat, is_admin)
     where = "канал" if event.chat.type == "channel" else "групу"
-    note = ("✅ Тепер можна публікувати туди розіграші, вікторини й анонси (/admin)." if is_admin else
+    note = ("✅ Підключено! Тепер у /admin → «📣 Пост із кнопкою» з'явиться кнопка публікації сюди, "
+            "а також розіграші й вікторини." if is_admin else
             "⚠️ Зробіть бота адміністратором, щоб він міг публікувати пости й перевіряти підписку.")
     for admin_id in settings.admin_ids:
         try:
