@@ -346,7 +346,7 @@ async def get_privacy(_request: web.Request) -> web.Response:
 # ---------- Ігри: «Вгадай місто» і «Різдвяний квіз» ----------
 _GAMES_FILE = Path(__file__).resolve().parent / "data" / "games.json"
 GAMES = json.loads(_GAMES_FILE.read_text(encoding="utf-8"))
-GAME_ANSWERS = {g: {q["id"]: q["answer"] for q in GAMES[g]} for g in ("city", "xmas")}
+GAME_ANSWERS = {g: {q["id"]: q["answer"] for q in GAMES[g]} for g in ("city", "xmas", "facts")}
 _CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
