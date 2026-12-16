@@ -92,6 +92,25 @@ async def _departure_jobs(bot: Bot, dep: Departure, now: datetime) -> None:
                         [IB(text="🚐 Відкрити рейс", callback_data=kb.AdmCb(action="dep", id=dep.id).pack())],
                         [IB(text="🗑 Скасувати рейс", callback_data=kb.AdmCb(action="cancel_dep", id=dep.id).pack())]]))
 
+    # 1б) Перевірка закриттів: за 3 дні й напередодні о 10:00 — нагадати адміну, що на маршруті щось закрите
+    why = [(d, r) for d in (dep.date + timedelta(days=i) for i in range(days))
+           if (r := cat.closed_reason(trip, d))]
+    if why and dep.status != "cancelled":
+        for tag, start in (("3d", at(dep.date - timedelta(days=3), 10)), ("eve", at(dep.date - timedelta(days=1), 10))):
+            if start <= now < at(dep.date, 0):
+                async with Session() as s:
+                    if not await job_done(s, f"closed_{tag}:{dep.id}"):
+                        continue
+                hard = any(not soft for _, (_, soft) in why)
+                await notify_admins(bot, (
+                    f"{'⛔️' if hard else '⚠️'} <b>Перевірте закриття на маршруті</b>\n{label}\n\n"
+                    + "\n".join(f"• {cat.fmt_date(d, False)}: {escape(r)}" for d, (r, _) in why)
+                    + ("\n\nГоловне місце цього дня закрите — краще перенести дату або змінити програму."
+                       if hard else "\n\nЧастина програми може не працювати — пасажири бачать це в «⚠️ Важливо знати»."
+                                    " Перевірте актуальний стан на сайті місця.")),
+                    InlineKeyboardMarkup(inline_keyboard=[
+                        [IB(text="🚐 Відкрити рейс", callback_data=kb.AdmCb(action="dep", id=dep.id).pack())]]))
+
     # 2) Підтвердження участі — напередодні о CONFIRM_HOUR
     eve = dep.date - timedelta(days=1)
     if at(eve, settings.CONFIRM_HOUR) <= now < at(dep.date, 6) and dep.status != "cancelled":
@@ -179,11 +198,8 @@ async def _departure_jobs(bot: Bot, dep: Departure, now: datetime) -> None:
     from .handlers.tripday import group_reminder, trip_end
     end = trip_end(dep)
     # Пізнє повернення (після 21:00 чи після півночі) — дякуємо вже зранку, коли всі вдома й виспались
-    late = cat.returns_late(cat.TRIPS_BY_ID.get(dep.trip_id, {}))
-    plan = ((("morning", at(end + timedelta(days=1), 9), at(end + timedelta(days=1), 21)),) if late else
-            (("thanks", at(end, 21), at(end + timedelta(days=1), 10)),
-             ("cleanup", at(end + timedelta(days=1), 10), at(end + timedelta(days=1), 21))))
-    for kind, start, stop in plan:
+    # Подяка — наступного дня об 11:00 одним повідомленням (уранці після поїздки люди ще відпочивають)
+    for kind, start, stop in (("morning", at(end + timedelta(days=1), 11), at(end + timedelta(days=1), 21)),):
         if start <= now < stop and dep.status != "cancelled":
             async with Session() as s:
                 if await job_done(s, f"group_{kind}:{dep.id}"):
