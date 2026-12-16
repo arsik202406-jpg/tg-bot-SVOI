@@ -2,6 +2,7 @@ import { CalendarCheck, MessageCircle, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type PromoResult, adminOverview, cancelBooking, childPrice, createBooking, DEMO, joinWaitlist, loadCatalog, loadMe, loadPrivacy, postcodeOk, updateAddress } from './api';
 import Admin from './components/Admin';
+import Games from './components/Games';
 import { PickupStep, ReviewStep, SeatStep, TripList, TripStep } from './components/steps';
 import { BottomBar, Header, Sheet, Stepper } from './components/ui';
 import { closeApp, cloudGet, cloudSet, haptic, inTelegram, onBackButton, openLink, setChrome, userName } from './tg';
@@ -28,6 +29,7 @@ export default function App() {
   const [draft, setDraftState] = useState<Draft>({ ...EMPTY, name: userName() });
   const [myBookings, setMyBookings] = useState<MyBooking[]>([]);
   const [showMy, setShowMy] = useState(false);
+  const [gamesOpen, setGamesOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ code: string } | null>(null);
@@ -160,10 +162,11 @@ export default function App() {
   // кнопка «Назад» Telegram
   useEffect(() => {
     if (adminOpen) return () => {};
+    if (gamesOpen) return onBackButton(() => setGamesOpen(false));
     if (showMy) return onBackButton(() => setShowMy(false));
     if (done || step === 0) return onBackButton(null);
     return onBackButton(() => go(step - 1));
-  }, [step, showMy, done, adminOpen]);
+  }, [step, showMy, done, adminOpen, gamesOpen]);
 
   // ---------- валідація кроків ----------
   const phoneOk = draft.phone.replace(/\D/g, '').length >= 7;
@@ -398,6 +401,18 @@ export default function App() {
             <p className="mb-4 px-1 text-[16px] leading-snug font-semibold text-muted">
               Маленькі групи до 8 людей · забираємо від дому в Саарланді, Трірі та Люксембурзі · оплата при посадці
             </p>
+            <button
+              type="button"
+              onClick={() => (haptic(), setGamesOpen(true))}
+              className="mb-5 flex w-full items-center gap-3 rounded-2xl bg-accent px-4 py-3.5 text-left text-accent-ink shadow-sm active:scale-[0.99]"
+            >
+              <span className="text-3xl">🎲</span>
+              <span className="flex-1">
+                <span className="block text-[17px] font-extrabold">Ігри та квізи</span>
+                <span className="block text-[13px] font-semibold opacity-90">Вгадай місто, різдвяний квіз — виграй −5% на поїздку</span>
+              </span>
+              <span className="text-xl font-extrabold">→</span>
+            </button>
             <TripList
               catalog={catalog}
               onPick={(t) => {
@@ -459,6 +474,18 @@ export default function App() {
         />
       )}
       {mySheet}
+      {gamesOpen && (
+        <Games
+          catalog={catalog}
+          onClose={() => setGamesOpen(false)}
+          onTrip={(id) => {
+            const first = catalog.departures.find((d) => d.trip_id === id && d.free > 0);
+            setGamesOpen(false);
+            setDraft({ tripId: id, departureId: first?.id ?? null, pax: 1, kids: 0, kidAges: [], seats: [], auto: true });
+            go(1);
+          }}
+        />
+      )}
       {privacySheet}
       {adminScreen}
     </div>

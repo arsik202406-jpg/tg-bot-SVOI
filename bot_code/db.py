@@ -179,6 +179,18 @@ class PromoCode(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class GameScore(Base):
+    """Результат гри в застосунку (квізи) — для таблиці лідерів."""
+    __tablename__ = "game_scores"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    name: Mapped[str] = mapped_column(String(64), default="")
+    game: Mapped[str] = mapped_column(String(16), index=True)
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    total: Mapped[int] = mapped_column(Integer, default=10)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ClientNote(Base):
     """Нотатка адміна про клієнта (ключ — телефон лише з цифр)."""
     __tablename__ = "client_notes"
