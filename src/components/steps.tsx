@@ -249,6 +249,18 @@ export function TripStep({ trip, catalog, departures, draft, setDraft, onWaitlis
               )}
             </>
           )}
+          {trip.notes && trip.notes.length > 0 && (
+            <div className="mt-4 rounded-xl bg-surface-2 px-4 py-3">
+              <div className="text-[15px] font-bold">ℹ️ Корисно знати</div>
+              <ul className="mt-2 space-y-1.5">
+                {trip.notes.map((n) => (
+                  <li key={n} className="text-[14px] leading-snug">
+                    {n}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="mt-4 flex items-center justify-between rounded-xl bg-accent-soft px-4 py-3">
             <span className="text-[15px] font-bold">Ціна з людини</span>
             <span className="text-xl font-extrabold text-accent">{trip.price} €</span>
