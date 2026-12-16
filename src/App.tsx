@@ -398,28 +398,32 @@ export default function App() {
       <main key={step} className="px-5 fade-in">
         {step === 0 && (
           <>
-            <p className="mb-4 px-1 text-[16px] leading-snug font-semibold text-muted">
-              Маленькі групи до 8 людей · забираємо від дому в Саарланді, Трірі та Люксембурзі · оплата при посадці
-            </p>
-            <button
-              type="button"
-              onClick={() => (haptic(), setGamesOpen(true))}
-              className="mb-5 flex w-full items-center gap-3 rounded-2xl bg-accent px-4 py-3.5 text-left text-accent-ink shadow-sm active:scale-[0.99]"
-            >
-              <span className="text-3xl">🎲</span>
-              <span className="flex-1">
-                <span className="block text-[17px] font-extrabold">Ігри та квізи</span>
-                <span className="block text-[13px] font-semibold opacity-90">Вгадай місто, різдвяний квіз — виграй −5% на поїздку</span>
-              </span>
-              <span className="text-xl font-extrabold">→</span>
-            </button>
+            <div className="mb-4 flex flex-wrap gap-1.5 text-[13px] font-bold">
+              <span className="rounded-full bg-surface px-3 py-1.5 shadow-sm">👥 до 8 людей</span>
+              <span className="rounded-full bg-surface px-3 py-1.5 shadow-sm">🏠 забираємо від дому</span>
+              <span className="rounded-full bg-surface px-3 py-1.5 shadow-sm">💶 оплата при посадці</span>
+            </div>
             <TripList
               catalog={catalog}
-              onPick={(t) => {
-                const first = catalog.departures.find((d) => d.trip_id === t.id && d.free > 0);
+              onPick={(t, dep) => {
+                const first = dep ?? catalog.departures.find((d) => d.trip_id === t.id && d.free > 0);
                 setDraft({ tripId: t.id, departureId: first?.id ?? null, pax: 1, kids: 0, kidAges: [], seats: [], auto: true });
                 go(1);
               }}
+              middle={
+                <button
+                  type="button"
+                  onClick={() => (haptic(), setGamesOpen(true))}
+                  className="mt-4 flex w-full items-center gap-3 rounded-2xl bg-accent-soft px-4 py-3 text-left active:scale-[0.99]"
+                >
+                  <span className="text-2xl">🎲</span>
+                  <span className="flex-1">
+                    <span className="block text-[15px] font-extrabold">Ігри та загадка дня</span>
+                    <span className="block text-[13px] font-semibold text-muted">Вигравайте знижки до −15%</span>
+                  </span>
+                  <span className="text-lg font-extrabold text-accent">→</span>
+                </button>
+              }
             />
           </>
         )}
