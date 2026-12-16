@@ -60,6 +60,10 @@ async def run_once(bot: Bot, now: datetime | None = None) -> None:
     except Exception:  # noqa: BLE001
         log.exception("Планувальник: групи поїздок")
     try:
+        await _season_prizes(bot, now)
+    except Exception:  # noqa: BLE001
+        log.exception("Планувальник: призи сезону")
+    try:
         await _weekly_backup(bot, now)
         await _retention(now)
     except Exception:  # noqa: BLE001
@@ -265,6 +269,37 @@ async def _release_groups(bot: Bot, now: datetime) -> None:
         dep = deps[g.chat_id]
         if dep is None or dep.status == "cancelled" or now >= at(trip_end(dep) + timedelta(days=1), 21):
             await close_trip_group(bot, g.chat_id)
+
+
+async def _season_prizes(bot: Bot, now: datetime) -> None:
+    """1-го числа о 10:00 — нагородити топ-3 загального рейтингу ігор за минулий місяць."""
+    from . import gameplay as gp
+    if now.day != 1 or now.hour < 10:
+        return
+    prev = now.date() - timedelta(days=1)
+    async with Session() as s:
+        if not await job_done(s, f"season:{prev.year}-{prev.month:02d}"):
+            return
+        winners = await gp.award_season(s, prev)
+    medals = ["🥇", "🥈", "🥉"]
+    for w in winners:
+        try:
+            await bot.send_message(
+                w["user_id"],
+                f"{medals[w['place'] - 1]} <b>Вітаємо! Ви на {w['place']}-му місці в іграх SVOI за {gp.season_label(prev)}</b> "
+                f"({w['score']} балів).\n\nВаш подарунок — промокод <code>{w['code']}</code>: −{w['percent']}% на будь-яку поїздку. "
+                "Введіть його під час бронювання, діє 60 днів.\n\nНовий сезон уже почався — граймо далі! 🎲",
+                parse_mode="HTML")
+        except Exception as e:  # noqa: BLE001
+            log.warning("Приз сезону %s: %s", w["user_id"], e)
+    text = (f"🏆 Підсумки ігор за {gp.season_label(prev)}:\n" + "\n".join(
+        f"{medals[w['place'] - 1]} {w['name']} — {w['score']} б., код {w['code']} (−{w['percent']}%)" for w in winners)
+        if winners else f"🏆 За {gp.season_label(prev)} ніхто не грав — призів немає.")
+    for admin_id in settings.admin_ids:
+        try:
+            await bot.send_message(admin_id, text)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Підсумки сезону: %s", e)
 
 
 async def _weekly_backup(bot: Bot, now: datetime) -> None:

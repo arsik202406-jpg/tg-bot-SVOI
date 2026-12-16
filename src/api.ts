@@ -218,19 +218,40 @@ export async function adminPrice(tripId: string, price: number | null): Promise<
 }
 
 // ---------- Ігри ----------
-export interface BoardRow { name: string; score: number; total: number; me: boolean }
-export interface GameBoard { top: BoardRow[]; me: { rank: number; score: number } | null; players: number }
+export interface BoardRow { name: string; score: number; me: boolean }
+export interface GameBoard { top: BoardRow[]; me: { rank: number; score: number } | null; players: number; season?: string; days_left?: number; prizes?: number[] }
 export interface GameResult extends GameBoard { score: number; total: number; promo: string | null; percent: number }
+export interface DailyRiddle { id: string; q: string; options: string[]; answer?: string; correct?: boolean; right?: string; fact?: string; trip?: string }
+
+const demoBoard = (extra: BoardRow[] = []): GameBoard => ({
+  top: [{ name: 'Ірина К.', score: 27, me: false }, { name: 'Тарас', score: 19, me: false }, ...extra].sort((a, b) => b.score - a.score),
+  me: null,
+  players: 2 + extra.length,
+  season: 'грудень 2026',
+  days_left: 16,
+  prizes: [15, 10, 7],
+});
 
 export async function sendGameResult(game: string, answers: { id: string; answer: string }[], bank: { id: string; answer: string }[]): Promise<GameResult> {
   if (DEMO || !initData()) {
     const score = answers.filter((a) => bank.find((q) => q.id === a.id)?.answer === a.answer).length;
-    return { score, total: answers.length, promo: score >= 8 ? 'GRADEMO1' : null, percent: 5, top: [{ name: 'Гравець', score, total: answers.length, me: true }], me: { rank: 1, score }, players: 1 };
+    return { ...demoBoard([{ name: 'Гравець', score, me: true }]), score, total: answers.length, promo: score >= 8 ? 'GRADEMO1' : null, percent: 5 };
   }
   return request('/api/game/result', { game, answers, initData: initData() });
 }
 
-export async function loadGameBoard(game: string): Promise<GameBoard> {
-  if (DEMO) return { top: [{ name: 'Ірина К.', score: 10, total: 10, me: false }, { name: 'Тарас', score: 8, total: 10, me: false }], me: null, players: 2 };
-  return request('/api/game/board', { game, initData: initData() });
+export async function loadGameBoard(): Promise<GameBoard> {
+  if (DEMO) return demoBoard();
+  return request('/api/game/board', { initData: initData() });
+}
+
+let demoDaily: DailyRiddle | null = null;
+export async function dailyRiddle(daily: { id: string; q: string; answer: string; fact: string; trip: string }[], answer?: string): Promise<{ riddle: DailyRiddle; streak: number }> {
+  if (DEMO || !initData()) {
+    const q = daily[new Date().getDate() % daily.length];
+    if (!demoDaily) demoDaily = { id: q.id, q: q.q, options: [q.answer, 'Прага', 'Люцерн', 'Гент'].sort() };
+    if (answer && !demoDaily.answer) demoDaily = { ...demoDaily, answer, correct: answer === q.answer, right: q.answer, fact: q.fact, trip: q.trip };
+    return { riddle: demoDaily, streak: demoDaily.answer ? 3 : 2 };
+  }
+  return request('/api/game/daily', { answer, initData: initData() });
 }

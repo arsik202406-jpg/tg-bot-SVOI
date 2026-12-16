@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from . import catalog as cat
 from .config import settings
-from .db import Departure, GameScore, Media, PromoCode, Session, TripPhoto, WaitlistEntry, get_customer, media_list, trip_photos
+from .db import DailyAnswer, Departure, GameScore, Media, PromoCode, Session, TripPhoto, WaitlistEntry, get_customer, media_list, trip_photos
 from .services import (clean_postcode, BookingError, booking_client_text, create_booking, departure_public, notify_admins,
                        notify_new_booking, upcoming_departures, user_bookings)
 
@@ -343,93 +343,84 @@ async def get_privacy(_request: web.Request) -> web.Response:
 
 
 
-# ---------- Ігри: «Вгадай місто» і «Різдвяний квіз» ----------
-_GAMES_FILE = Path(__file__).resolve().parent / "data" / "games.json"
-GAMES = json.loads(_GAMES_FILE.read_text(encoding="utf-8"))
-GAME_ANSWERS = {g: {q["id"]: q["answer"] for q in GAMES[g]} for g in ("city", "xmas", "facts")}
-_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-
-
-def _player_name(user: dict) -> str:
-    first = (user.get("first_name") or "").strip()[:20]
-    last = (user.get("last_name") or "").strip()
-    return (f"{first} {last[0]}." if last else first) or "Гравець"
-
-
-async def _game_prize(s, user_id: int) -> str:
-    """Особистий промокод −5 % за гру: один на людину, одноразовий, діє 90 днів."""
-    import secrets
-    from datetime import date, timedelta
-    note = f"game:{user_id}"
-    old = (await s.execute(select(PromoCode).where(PromoCode.note == note))).scalars().first()
-    if old:
-        return old.code
-    while True:
-        code = "GRA" + "".join(secrets.choice(_CODE_CHARS) for _ in range(5))
-        if not (await s.execute(select(PromoCode).where(PromoCode.code == code))).scalars().first():
-            break
-    s.add(PromoCode(code=code, percent=int(GAMES.get("prize_percent", 5)), scope="all", once_per_user=1,
-                    max_uses=1, valid_until=date.today() + timedelta(days=90), note=note))
-    return code
-
-
-async def _board(s, game: str, user_id: int | None) -> dict:
-    rows = (await s.execute(select(GameScore).where(GameScore.game == game)
-                            .order_by(GameScore.created_at))).scalars().all()
-    best: dict[int, GameScore] = {}
-    for r in rows:  # найкращий результат кожного; при рівності — хто раніше
-        if r.user_id not in best or r.score > best[r.user_id].score:
-            best[r.user_id] = r
-    ranked = sorted(best.values(), key=lambda r: (-r.score, r.created_at))
-    top = [{"name": r.name, "score": r.score, "total": r.total, "me": r.user_id == user_id} for r in ranked[:10]]
-    me = next(({"rank": i + 1, "score": r.score} for i, r in enumerate(ranked) if r.user_id == user_id), None)
-    return {"top": top, "me": me, "players": len(ranked)}
-
-
+# ---------- Ігри ----------
 async def post_game_result(request: web.Request) -> web.Response:
+    from . import gameplay as gp
     try:
         body = await request.json()
     except json.JSONDecodeError:
         return err("Невірні дані.")
     game = body.get("game")
-    if game not in GAME_ANSWERS:
+    if game not in gp.GAME_ANSWERS:
         return err("Невідома гра.")
     user = get_user(request, body)
     if not user:
         return err("Відкрийте гру через Telegram-бота.", 401)
-    answers = body.get("answers") or []
-    bank = GAME_ANSWERS[game]
+    bank = gp.GAME_ANSWERS[game]
     seen, score = set(), 0
-    for a in answers[:20]:
+    for a in (body.get("answers") or [])[:20]:
         qid = str((a or {}).get("id", ""))
         if qid in bank and qid not in seen:
             seen.add(qid)
             score += int(str(a.get("answer", "")) == bank[qid])
-    total = int(GAMES.get("round", 10))
-    if len(seen) != total:
+    if len(seen) != gp.ROUND:
         return err("Раунд не завершено.")
     promo = None
     async with Session() as s:
-        s.add(GameScore(user_id=user["id"], name=_player_name(user), game=game, score=score, total=total))
-        if score >= int(GAMES.get("prize_min", 8)):
-            promo = await _game_prize(s, user["id"])
+        s.add(GameScore(user_id=user["id"], name=gp.player_name(user), game=game, score=score, total=gp.ROUND))
+        if score >= gp.PRIZE_MIN:
+            promo = await gp.game_prize(s, user["id"])
         await s.commit()
-        board = await _board(s, game, user["id"])
-    return web.json_response({"ok": True, "score": score, "total": total, "promo": promo, "percent": GAMES.get("prize_percent", 5), **board})
+        board = await gp.board(s, user["id"])
+    return web.json_response({"ok": True, "score": score, "total": gp.ROUND, "promo": promo,
+                              "percent": gp.PRIZE_PERCENT, **board})
 
 
 async def post_game_board(request: web.Request) -> web.Response:
+    from . import gameplay as gp
     try:
         body = await request.json()
     except json.JSONDecodeError:
         body = {}
-    game = body.get("game")
-    if game not in GAME_ANSWERS:
-        return err("Невідома гра.")
     user = get_user(request, body)
     async with Session() as s:
-        board = await _board(s, game, user["id"] if user else None)
+        board = await gp.board(s, user["id"] if user else None)
     return web.json_response({"ok": True, **board})
+
+
+def _daily_public(q: dict, answered: DailyAnswer | None) -> dict:
+    out = {"id": q["id"], "q": q["q"], "options": q["options"]}
+    if answered:
+        out.update(answer=answered.answer, correct=answered.correct, right=q["answer"], fact=q["fact"], trip=q["trip"])
+    return out
+
+
+async def post_game_daily(request: web.Request) -> web.Response:
+    """Загадка дня: показати сьогоднішню або прийняти відповідь (поле answer)."""
+    from . import gameplay as gp
+    try:
+        body = await request.json()
+    except json.JSONDecodeError:
+        body = {}
+    user = get_user(request, body)
+    if not user:
+        return err("Відкрийте гру через Telegram-бота.", 401)
+    today = cat.today()
+    q = gp.daily_for(today)
+    async with Session() as s:
+        row = (await s.execute(select(DailyAnswer).where(
+            DailyAnswer.user_id == user["id"], DailyAnswer.day == today))).scalars().first()
+        answer = body.get("answer")
+        if answer and not row:
+            if answer not in q["options"]:
+                return err("Невірна відповідь.")
+            row = DailyAnswer(user_id=user["id"], name=gp.player_name(user), day=today, answer=answer,
+                              correct=answer == q["answer"])
+            s.add(row)
+            await s.commit()
+        st = await gp.streak(s, user["id"], today)
+    return web.json_response({"ok": True, "riddle": _daily_public(q, row), "streak": st})
+
 
 def build_app(bot: Bot, bot_token: str) -> web.Application:
     app = web.Application(middlewares=[cors_middleware])
@@ -451,6 +442,7 @@ def build_app(bot: Bot, bot_token: str) -> web.Application:
     app.router.add_post("/api/promo", post_promo)
     app.router.add_post("/api/game/result", post_game_result)
     app.router.add_post("/api/game/board", post_game_board)
+    app.router.add_post("/api/game/daily", post_game_daily)
     from .admin_api import add_routes as add_admin_routes
     add_admin_routes(app)
     app.router.add_route("OPTIONS", "/{tail:.*}", lambda r: web.Response(status=204))
