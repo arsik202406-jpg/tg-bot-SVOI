@@ -60,6 +60,10 @@ async def run_once(bot: Bot, now: datetime | None = None) -> None:
     except Exception:  # noqa: BLE001
         log.exception("Планувальник: групи поїздок")
     try:
+        await _ref_rewards(bot, now)
+    except Exception:  # noqa: BLE001
+        log.exception("Планувальник: нагороди за друзів")
+    try:
         await _season_prizes(bot, now)
     except Exception:  # noqa: BLE001
         log.exception("Планувальник: призи сезону")
@@ -269,6 +273,39 @@ async def _release_groups(bot: Bot, now: datetime) -> None:
         dep = deps[g.chat_id]
         if dep is None or dep.status == "cancelled" or now >= at(trip_end(dep) + timedelta(days=1), 21):
             await close_trip_group(bot, g.chat_id)
+
+
+async def _ref_rewards(bot: Bot, now: datetime) -> None:
+    """Друг з'їздив у першу поїздку — той, хто запросив, отримує промокод −10 % (раз на кожного друга)."""
+    from datetime import timedelta as _td
+    from .db import BotUser, PromoCode
+    from .gameplay import new_code
+    from .services import REF_PERCENT, ref_rewards_due
+    if now.hour < 9 or now.hour >= 21:   # не будимо людей уночі
+        return
+    async with Session() as s:
+        due = await ref_rewards_due(s)
+        issued = []
+        for friend, inviter in due:
+            code = await new_code(s, "DRUG")
+            s.add(PromoCode(code=code, percent=REF_PERCENT, scope="all", once_per_user=1, max_uses=1,
+                            valid_until=cat.today() + _td(days=180), note=f"ref:{friend}:{inviter}"))
+            f = await s.get(BotUser, friend)
+            issued.append((inviter, code, (f.name or "ваш друг").split()[0] if f else "ваш друг"))
+        await s.commit()
+    for inviter, code, fname in issued:
+        try:
+            await bot.send_message(
+                inviter, f"🎁 <b>Дякуємо, що привели друга!</b>\n\n{escape(fname)} уже з'їздив(-ла) з нами. "
+                f"Ваш подарунок — промокод <code>{code}</code>: −{REF_PERCENT}% на будь-яку поїздку (діє 180 днів).\n\n"
+                "Запрошуйте ще — за кожного друга новий промокод 🚐", parse_mode="HTML")
+        except Exception as e:  # noqa: BLE001
+            log.warning("Нагорода за друга %s: %s", inviter, e)
+        for admin_id in settings.admin_ids:
+            try:
+                await bot.send_message(admin_id, f"🎁 Видано промокод {code} (−{REF_PERCENT}%) за запрошеного друга ({escape(fname)}).")
+            except Exception:  # noqa: BLE001
+                pass
 
 
 async def _season_prizes(bot: Bot, now: datetime) -> None:

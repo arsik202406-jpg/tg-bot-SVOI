@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from aiogram import Bot
 from aiogram.types import InlineKeyboardMarkup
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -254,12 +254,17 @@ async def create_booking(
                     break
                 except BookingError:
                     continue
+    if not promo_row and user_id and await ref_inviter(session, user_id):
+        discount = round(total * REF_PERCENT / 100)   # перша поїздка за запрошенням друга
+        ref_mark = REF_CODE
+    else:
+        ref_mark = None
     booking = Booking(
         departure_id=dep.id, user_id=user_id, name=name, username=username, phone=phone,
         city=city, address=address, postcode=clean_postcode(postcode) or None,
         district=(district or "").strip()[:80] or None,
         pax=pax, seats=",".join(map(str, seats)), auto_seats=int(auto),
-        price_total=total - discount, promo_code=promo_row.code if promo_row else None, discount=discount,
+        price_total=total - discount, promo_code=promo_row.code if promo_row else ref_mark, discount=discount,
         comment=(comment or "").strip()[:500] or None,
         source=source, children=children, child_ages=",".join(map(str, ages)) or None,
     )
@@ -507,7 +512,8 @@ async def notify_new_booking(bot: Bot, booking: Booking) -> None:
             inviter = await s.get(BotUser, u.referred_by) if u and u.referred_by else None
         if inviter and not first:
             who = escape(inviter.name) + (f" @{escape(inviter.username)}" if inviter.username else "")
-            text += f"\n\n🎁 Перша поїздка за запрошенням від {who} — бонус обом: безкоштовний вибір місця"
+            text += (f"\n\n🎁 Перша поїздка за запрошенням від {who}. Знижку −{REF_PERCENT}% другові вже враховано; "
+                     f"після поїздки бот сам видасть {who} промокод −{REF_PERCENT}%.")
     await notify_admins(bot, text, admin_booking_kb(booking))
     if not booking.user_id or booking.source == "admin":
         return
@@ -519,3 +525,59 @@ async def notify_new_booking(bot: Bot, booking: Booking) -> None:
             await bot.send_message(booking.user_id, text, reply_markup=client_after_booking_kb())
     except Exception as e:  # noqa: BLE001
         log.warning("Не вдалося надіслати підтвердження клієнту %s: %s", booking.user_id, e)
+
+
+# ---------- «Приведи друга» ----------
+REF_PERCENT = 10        # знижка другові на першу поїздку і тому, хто запросив
+REF_CODE = "ДРУГ"       # так знижка підписана в броні
+
+
+async def ref_inviter(session, user_id: int):
+    """Хто запросив цього користувача — якщо в нього ще не було жодної поїздки (знижка лише на першу)."""
+    from .db import BotUser
+    u = await session.get(BotUser, user_id)
+    if not u or not u.referred_by or u.referred_by == user_id:
+        return None
+    had = await session.scalar(select(Booking.id).where(Booking.user_id == user_id, Booking.status != "cancelled").limit(1))
+    return None if had else await session.get(BotUser, u.referred_by)
+
+
+async def remember_app_user(user: dict) -> None:
+    """Застосунок відкрили за посиланням друга (?startapp=ref_123) — запам'ятати, хто запросив (лише новим)."""
+    from types import SimpleNamespace
+    from .db import touch_user
+    start = str(user.get("_start") or "")
+    ref = int(start[4:]) if start.startswith("ref_") and start[4:].isdigit() else None
+    full = " ".join(filter(None, [user.get("first_name"), user.get("last_name")])).strip()
+    await touch_user(SimpleNamespace(id=int(user["id"]), full_name=full, username=user.get("username")),
+                     source=start[:32] or "miniapp", referred_by=ref)
+
+
+async def referral_info(session, user_id: int) -> dict:
+    from .db import BotUser
+    invited = await session.scalar(select(func.count(BotUser.user_id)).where(BotUser.referred_by == user_id)) or 0
+    rewards = list(await session.scalars(select(PromoCode).where(PromoCode.note.like(f"ref:%:{user_id}"))))
+    inviter = await ref_inviter(session, user_id)
+    return {"percent": REF_PERCENT, "invited": invited,
+            "rewards": [{"code": p.code, "used": p.uses >= (p.max_uses or 1)} for p in rewards],
+            "friend_discount": REF_PERCENT if inviter else 0, "inviter": inviter.name.split()[0] if inviter and inviter.name else None}
+
+
+async def ref_rewards_due(session) -> list[tuple[int, int]]:
+    """Пари (друг, хто запросив): друг уже з'їздив у першу поїздку, а нагороду ще не видано."""
+    from .db import BotUser
+    rows = (await session.execute(
+        select(BotUser.user_id, BotUser.referred_by).where(BotUser.referred_by.is_not(None)))).all()
+    out = []
+    for friend, inviter in rows:
+        if friend == inviter:
+            continue
+        done = await session.scalar(select(Booking.id).join(Departure).where(
+            Booking.user_id == friend, Booking.status != "cancelled", Departure.date < cat.today(),
+            (Booking.boarded.is_(None)) | (Booking.boarded != "noshow")).limit(1))
+        if not done:
+            continue
+        if await session.scalar(select(PromoCode.id).where(PromoCode.note == f"ref:{friend}:{inviter}")):
+            continue
+        out.append((friend, inviter))
+    return out
