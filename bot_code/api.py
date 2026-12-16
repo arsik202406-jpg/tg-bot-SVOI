@@ -85,6 +85,7 @@ async def get_catalog(request: web.Request) -> web.Response:
     data = cat.public_catalog()
     base = settings.public_url or str(request.url.origin())
     data["van_photos"] = list(cat.VAN_PHOTOS) + [f"{base}/api/media/{m.id}" for m in van if m.kind == "photo"]
+    data["trips"] = [{k: v for k, v in t.items() if k != "driver_notes"} for t in data["trips"]]
     data["trips"] = [
         {**t, "image": f"{base}/api/photo/{t['id']}?v={photos[t['id']][-10:]}"} if t["id"] in photos else t
         for t in data["trips"]

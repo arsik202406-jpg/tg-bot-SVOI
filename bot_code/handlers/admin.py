@@ -316,13 +316,20 @@ async def msg_dates(message: Message, state: FSMContext, bot: Bot):
         waiting = list(await s.scalars(select(WaitlistEntry).where(WaitlistEntry.trip_id == data["trip_id"])))
     await state.clear()
     trip = cat.TRIPS_BY_ID[data["trip_id"]]
-    parts = []
+    parts: list[str] = []
     if added:
         parts.append("✅ Додано: " + ", ".join(cat.fmt_date(d) for d in added))
     if existed:
         parts.append("Вже були: " + ", ".join(cat.fmt_date(d, False) for d in existed))
     if past:
         parts.append("Пропущено (минулі): " + ", ".join(cat.fmt_date(d, False) for d in past))
+    warn = [(d, cat.closed_reason(trip, d)) for d in added]
+    warn = [(d, r) for d, r in warn if r]
+    if warn:
+        parts.append("")
+        parts += [f"{'⚠️' if soft else '⛔️'} {cat.fmt_date(d, False)}: {escape(why)}" for d, (why, soft) in warn]
+        if any(not soft for _, (_, soft) in warn):
+            parts.append("⛔️ — у цей день головне місце маршруту закрите. Якщо дата помилкова, приберіть її з рейсу.")
     await message.answer(f"{trip['flag']} {escape(trip['short_title'])}\n" + "\n".join(parts or ["Нічого не додано."]),
                          reply_markup=await menu_kb())
     # повідомляємо лист очікування

@@ -183,3 +183,27 @@ for _t in TRIPS:
 
 def public_catalog() -> dict:
     return {"trips": TRIPS, "seats": SEATS, "capacity": CAPACITY, "pickup_cities": PICKUP_CITIES}
+
+
+# ---------- Сезонність: коли маршрут не працює ----------
+
+def closed_reason(trip: dict, d: date) -> tuple[str, bool] | None:
+    """Чи закрите щось важливе на маршруті цього дня. Повертає (пояснення, м'яко) або None.
+    «М'яко» — поїздка можлива, але частина програми не працює (напр. замок лише ззовні)."""
+    c = trip.get("closed") or {}
+    if not c:
+        return None
+    soft = bool(c.get("soft"))
+    note = c.get("note", "частина програми не працює")
+    md = d.strftime("%m-%d")
+    if d.weekday() in c.get("weekdays", []):
+        return f"{note} — {('понеділок', 'вівторок', 'середа', 'четвер', 'пʼятниця', 'субота', 'неділя')[d.weekday()]}", soft
+    if md in c.get("dates", []) or d.isoformat() in c.get("dates", []):
+        return note, soft
+    for a, b in c.get("ranges", []):
+        if len(a) == 10:  # конкретні дати YYYY-MM-DD
+            if a <= d.isoformat() <= b:
+                return note, soft
+        elif (a <= md <= b) if a <= b else (md >= a or md <= b):  # щорічно, можна через Новий рік
+            return note, soft
+    return None

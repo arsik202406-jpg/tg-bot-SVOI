@@ -16,6 +16,7 @@ export interface Trip {
   description: string;
   program: string[];
   pickup_time: string;
+  notes?: string[];
 }
 
 export interface Departure {

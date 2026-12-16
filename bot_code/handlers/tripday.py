@@ -69,7 +69,7 @@ async def memo_text(b: Booking, dep: Departure) -> str:
     if b.pickup_time:
         lines.append(f"🕐 Посадка завтра о <b>{b.pickup_time}</b>")
     else:
-        lines.append("🕐 Точний час посадки водій напише окремо")
+        lines.append("🕐 Точний час посадки водій напише вранці окремим повідомленням")
     lines.append(f"📍 {escape(full_address(b))}")
     lines.append("Вранці водій напише, коли виїде до вас, і ще раз — коли буде біля дому.")
     w = await weather_text(trip, dep.date)
@@ -156,7 +156,8 @@ async def driver_view(dep_id: int, focus: int | None = None, admin: bool = True)
         noshow = [b for b in order if b.boarded == "noshow"]
         if noshow:
             lines.append("Не вийшли: " + ", ".join(escape(b.name) for b in noshow))
-        rows = [[IB(text="📣 Написати в групу: виїжджаємо", callback_data=f"drv:go_all:{dep_id}")], back]
+        rows = [[IB(text="📣 Написати в групу: виїжджаємо", callback_data=f"drv:go_all:{dep_id}")],
+                [IB(text="💬 Інші повідомлення в групу", callback_data=f"gp:menu:{dep_id}")], back]
         return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
     idx = order.index(cur) + 1
@@ -183,6 +184,7 @@ async def driver_view(dep_id: int, focus: int | None = None, admin: bool = True)
         [IB(text="✅ Сів", callback_data=f"drv:in:{cur.id}"),
          IB(text="❌ Не вийшов", callback_data=f"drv:no:{cur.id}")],
         [IB(text="💶 Зняти «оплачено»" if cur.paid else "💶 Оплатив", callback_data=f"drv:paid:{cur.id}")],
+        [IB(text="💬 Повідомлення в групу", callback_data=f"gp:menu:{dep_id}")],
         back,
     ]
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
@@ -278,6 +280,16 @@ async def cb_driver(callback: CallbackQuery, bot: Bot):
         await callback.answer()
 
 
+def driver_notes(dep: Departure) -> str:
+    """Що перевірити водію саме на цьому маршруті: віньєтки, екозони, другий водій, закриття."""
+    trip = cat.TRIPS_BY_ID.get(dep.trip_id, {})
+    items = list(trip.get("driver_notes", []))
+    why = cat.closed_reason(trip, dep.date)
+    if why:
+        items.insert(0, f"Цього дня: {why[0]}")
+    return ("\n\n<b>🔧 Перевірте:</b>\n" + "\n".join(f"• {escape(i)}" for i in items)) if items else ""
+
+
 async def morning_driver(bot: Bot, dep_id: int) -> None:
     """Зранку в день поїздки адмін отримує кнопку «Режим водія»."""
     from ..db import job_done
@@ -294,7 +306,8 @@ async def morning_driver(bot: Bot, dep_id: int) -> None:
     await notify_admins(bot, (
         f"🌅 <b>Доброго ранку! Сьогодні поїздка</b>\n{escape(departure_label(dep))}\n"
         f"Пасажирів: {pax} · зупинок: {len(order)}\n"
-        f"Перша: {first.pickup_time or ''} {escape(first.name)} — {escape(full_address(first))}"),
+        f"Перша: {first.pickup_time or ''} {escape(first.name)} — {escape(full_address(first))}"
+        + driver_notes(dep)),
         InlineKeyboardMarkup(inline_keyboard=[[IB(text="▶️ Режим водія", callback_data=f"drv:open:{dep_id}")]]))
     if dep.driver_id:
         from .drivers import send_sheet
@@ -500,6 +513,12 @@ def guide_posts(trip: dict, dep: Departure, weather: str) -> list[dict]:
         head += [f"• {escape(p)}" for p in trip["program"]]
     if dep.note:
         head += ["", f"📝 {escape(dep.note)}"]
+    notes = list(trip.get("notes", []))
+    why = cat.closed_reason(trip, dep.date)
+    if why:
+        notes.insert(0, f"⚠️ Цього дня: {why[0]}.")
+    if notes:
+        head += ["", "<b>ℹ️ Корисно знати</b>"] + [escape(n, quote=False) for n in notes]
     if weather:
         head += ["", weather]
     head += ["", "<b>🎒 Не забудьте</b>", checklist(trip), "", CLEANUP_NOTE]
@@ -782,3 +801,117 @@ async def group_buttons(dep_id: int) -> list[list[IB]]:
 
 def trip_end(dep: Departure) -> date:
     return dep.date + timedelta(days=cat.TRIPS_BY_ID.get(dep.trip_id, {}).get("days", 1) - 1)
+
+
+# ====================================================================================
+#  Повідомлення водія в групу поїздки (у дорозі й на місці)
+# ====================================================================================
+
+from aiogram.fsm.context import FSMContext  # noqa: E402
+from aiogram.fsm.state import State, StatesGroup  # noqa: E402
+import re  # noqa: E402
+
+MEET_REMIND_MIN = 20  # за скільки хвилин до збору нагадати в групі
+
+
+class GroupPost(StatesGroup):
+    meet = State()
+    custom = State()
+
+
+def _gp_menu(dep_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [IB(text="📍 Приїхали — час і місце збору", callback_data=f"gp:meet:{dep_id}")],
+        [IB(text="☕ Привал 20 хв", callback_data=f"gp:stop:{dep_id}"),
+         IB(text="🚦 Затримка ~15 хв", callback_data=f"gp:late:{dep_id}")],
+        [IB(text="🏠 Виїжджаємо додому", callback_data=f"gp:home:{dep_id}")],
+        [IB(text="✏️ Свій текст", callback_data=f"gp:custom:{dep_id}")],
+        [IB(text="⬅️ Режим водія", callback_data=f"drv:open:{dep_id}")]])
+
+
+def parse_meet(text: str, now: datetime) -> datetime | None:
+    """«17:30 біля собору» → сьогодні о 17:30 (або завтра, якщо цей час уже минув для нічних рейсів)."""
+    m = re.search(r"\b([01]?\d|2[0-3])[:.]([0-5]\d)\b", text)
+    if not m:
+        return None
+    t = now.replace(hour=int(m[1]), minute=int(m[2]), second=0, microsecond=0)
+    return t if t > now else t + timedelta(days=1) if (now - t) > timedelta(hours=12) else t
+
+
+async def _meet_post(bot: Bot, dep_id: int, text: str, now: datetime | None = None) -> tuple[bool, datetime | None]:
+    now = now or datetime.now(cat.TZ)
+    when = parse_meet(text, now)
+    ok = await post_to_group(bot, dep_id, (
+        f"📍 <b>Ми на місці!</b>\n\n⏰ <b>Збір: {escape(text)}</b>\n\n"
+        "Гуляйте, фотографуйте й збережіть собі точки з постів вище 🙂 "
+        + (f"За {MEET_REMIND_MIN} хвилин до збору я нагадаю тут. " if when else "")
+        + "Будь ласка, не запізнюйтесь — ми чекаємо всіх 🙏"))
+    if ok and when and when - timedelta(minutes=MEET_REMIND_MIN) > now:
+        from ..jobs import plan_at
+
+        async def remind():
+            await post_to_group(bot, dep_id, f"⏰ <b>Через {MEET_REMIND_MIN} хвилин збір:</b> {escape(text)}\n"
+                                             "Потихеньку повертайтеся, будь ласка 🚐")
+        plan_at(f"meet:{dep_id}", when - timedelta(minutes=MEET_REMIND_MIN), remind)
+    return ok, when
+
+
+@router.callback_query(F.data.startswith("gp:"))
+async def cb_group_post(callback: CallbackQuery, bot: Bot, state: FSMContext):
+    from .drivers import can_drive
+    _, action, raw = callback.data.split(":")
+    dep_id = int(raw)
+    if not await can_drive(callback.from_user.id, dep_id):
+        return await callback.answer("Цей рейс вам не призначено", show_alert=True)
+    if not await current_link(dep_id):
+        return await callback.answer("Для цього рейсу немає групи поїздки", show_alert=True)
+    now = datetime.now(cat.TZ)
+    if action == "menu":
+        await callback.answer()
+        return await callback.message.edit_text(
+            "💬 <b>Повідомлення в групу поїздки</b>\nОберіть, що опублікувати — пасажири побачать одразу.",
+            reply_markup=_gp_menu(dep_id))
+    if action in ("meet", "custom"):
+        await state.set_state(GroupPost.meet if action == "meet" else GroupPost.custom)
+        await state.update_data(dep_id=dep_id)
+        await callback.answer()
+        return await callback.message.answer(
+            "Напишіть час і місце збору, наприклад:\n<code>17:30 біля собору</code>\n\n"
+            f"Я опублікую це в групі й нагадаю всім за {MEET_REMIND_MIN} хв до збору.\n/cancel — скасувати"
+            if action == "meet" else "Напишіть текст — я опублікую його в групі поїздки.\n/cancel — скасувати")
+    back_at = (now + timedelta(minutes=20)).strftime("%H:%M")
+    texts = {
+        "stop": f"☕ <b>Привал 20 хвилин</b> — туалет, кава, розім'ятися.\nЗбір біля буса о <b>{back_at}</b> 🚐",
+        "late": "🚦 <b>Затримуємось приблизно на 15 хвилин</b> (дорога/корки). Вибачте, будь ласка, — скоро будемо! 🙏",
+        "home": ("🏠 <b>Усі в салоні — їдемо додому!</b>\nВідпочивайте 😴 Розвозимо по тих самих адресах, "
+                 "водій напише, коли під'їжджатимемо.\n\nДякуємо за чудовий день! Фото з поїздки кидайте сюди 📸"),
+    }
+    ok = await post_to_group(bot, dep_id, texts[action])
+    await callback.answer("Опубліковано в групі ✅" if ok else "Не вдалося опублікувати", show_alert=not ok)
+
+
+@router.message(GroupPost.meet, F.text & ~F.text.startswith("/"))
+async def msg_meet(message: Message, bot: Bot, state: FSMContext):
+    dep_id = (await state.get_data())["dep_id"]
+    await state.clear()
+    ok, when = await _meet_post(bot, dep_id, message.text.strip()[:200])
+    note = (f"✅ Опубліковано. Нагадування в групі — о {(when - timedelta(minutes=MEET_REMIND_MIN)):%H:%M}."
+            if ok and when else "✅ Опубліковано. Часу в тексті не знайшов — нагадування не буде." if ok
+            else "⚠️ Не вдалося опублікувати в групі.")
+    await message.answer(note, reply_markup=_gp_menu(dep_id))
+
+
+@router.message(GroupPost.custom, F.text & ~F.text.startswith("/"))
+async def msg_custom(message: Message, bot: Bot, state: FSMContext):
+    dep_id = (await state.get_data())["dep_id"]
+    await state.clear()
+    ok = await post_to_group(bot, dep_id, escape(message.text.strip()[:3500]))
+    await message.answer("✅ Опубліковано в групі." if ok else "⚠️ Не вдалося опублікувати.", reply_markup=_gp_menu(dep_id))
+
+
+@router.message(GroupPost.meet, Command("cancel"))
+@router.message(GroupPost.custom, Command("cancel"))
+async def msg_gp_cancel(message: Message, state: FSMContext):
+    dep_id = (await state.get_data()).get("dep_id")
+    await state.clear()
+    await message.answer("Скасовано.", reply_markup=_gp_menu(dep_id) if dep_id else None)
