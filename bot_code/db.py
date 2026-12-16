@@ -191,6 +191,19 @@ class GameScore(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class DailyAnswer(Base):
+    """Відповідь на «Загадку дня»: одна на людину на день."""
+    __tablename__ = "daily_answers"
+    __table_args__ = (UniqueConstraint("user_id", "day"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    name: Mapped[str] = mapped_column(String(64), default="")
+    day: Mapped[date] = mapped_column(Date, index=True)
+    answer: Mapped[str] = mapped_column(String(64), default="")
+    correct: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ClientNote(Base):
     """Нотатка адміна про клієнта (ключ — телефон лише з цифр)."""
     __tablename__ = "client_notes"

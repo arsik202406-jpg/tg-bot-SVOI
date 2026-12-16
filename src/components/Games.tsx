@@ -1,20 +1,21 @@
 import { ArrowRight, Check, Copy, Gift, RotateCcw, Share2, Trophy, X as XIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import games from '../../bot_code/data/games.json';
-import { type GameBoard, type GameResult, loadGameBoard, sendGameResult } from '../api';
+import { type DailyRiddle, type GameBoard, type GameResult, dailyRiddle, loadGameBoard, sendGameResult } from '../api';
 import { haptic, openLink } from '../tg';
 import type { Catalog } from '../types';
 import { Sheet } from './ui';
 
-type GameId = 'city' | 'xmas' | 'facts';
+type GameId = 'city' | 'xmas' | 'facts' | 'food';
 interface Q { id: string; answer: string; fact: string; img?: string; trip?: string; q?: string; options?: string[] }
 
-const BANK: Record<GameId, Q[]> = { city: games.city as Q[], xmas: games.xmas as Q[], facts: games.facts as Q[] };
+const BANK: Record<GameId, Q[]> = { city: games.city as Q[], xmas: games.xmas as Q[], facts: games.facts as Q[], food: games.food as Q[] };
 const ROUND = games.round;
 const META: Record<GameId, { title: string; emoji: string; sub: string }> = {
   city: { title: 'Вгадай місто', emoji: '🗺', sub: 'Фото з наших поїздок — оберіть, що це за місце' },
   xmas: { title: 'Різдвяний квіз', emoji: '🎄', sub: 'Ярмарки, глінтвейн і традиції Європи' },
   facts: { title: 'Правда чи ні', emoji: '🧠', sub: 'Дивні закони й факти Європи, які мало хто знає' },
+  food: { title: 'Смаки Європи', emoji: '🍽', sub: 'Сири, вафлі, штрудель — звідки що родом' },
 };
 
 function shuffle<T>(a: T[]): T[] {
@@ -64,26 +65,110 @@ function makeRound(game: GameId): { q: Q; options: string[] }[] {
   saveSeen(game, [...seen, ...picked.map((q) => q.id)]);
   return picked.map((q) => {
     if (game === 'facts') return { q, options: q.options ?? [] };
-    if (game === 'xmas') return { q, options: shuffle(q.options ?? []) };
+    if (game === 'xmas' || game === 'food') return { q, options: shuffle(q.options ?? []) };
     const others = shuffle(Array.from(new Set(bank.map((b) => b.answer).filter((a) => a !== q.answer)))).slice(0, 3);
     return { q, options: shuffle([q.answer, ...others]) };
   });
 }
 
-function Board({ board }: { board: GameBoard | null }) {
-  if (!board) return <div className="py-4 text-center text-[14px] font-semibold text-muted">Завантаження…</div>;
-  if (board.top.length === 0) return <div className="py-4 text-center text-[14px] font-semibold text-muted">Ще ніхто не грав — будьте першим!</div>;
+function Board({ board, title = 'Загальний рейтинг' }: { board: GameBoard | null; title?: string }) {
   return (
-    <div className="space-y-1.5">
-      {board.top.map((r, i) => (
-        <div key={i} className={`flex items-center gap-3 rounded-xl px-3 py-2 text-[15px] font-bold ${r.me ? 'bg-accent-soft' : 'bg-surface-2'}`}>
-          <span className="w-6 text-center">{i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</span>
-          <span className="flex-1 truncate">{r.name}{r.me ? ' (ви)' : ''}</span>
-          <span className="tabular-nums">{r.score}/{r.total}</span>
+    <>
+      <div className="mt-7 mb-1 flex items-center gap-2 text-[17px] font-extrabold">
+        <Trophy size={20} className="text-warm" /> {title}
+        {board?.season ? <span className="font-semibold text-muted">· {board.season}</span> : null}
+      </div>
+      <div className="mb-3 text-[13px] font-semibold text-muted">
+        Бали з усіх ігор за місяць + 1 бал за кожну розгадану загадку дня.
+        {board?.prizes ? ` 1-го числа топ-3 отримують знижки: 🥇 −${board.prizes[0]}% · 🥈 −${board.prizes[1]}% · 🥉 −${board.prizes[2]}%.` : ''}
+        {board?.days_left !== undefined ? ` До кінця сезону: ${board.days_left} дн.` : ''}
+      </div>
+      {!board ? (
+        <div className="py-4 text-center text-[14px] font-semibold text-muted">Завантаження…</div>
+      ) : board.top.length === 0 ? (
+        <div className="py-4 text-center text-[14px] font-semibold text-muted">Ще ніхто не грав цього місяця — будьте першим!</div>
+      ) : (
+        <div className="space-y-1.5">
+          {board.top.map((r, i) => (
+            <div key={i} className={`flex items-center gap-3 rounded-xl px-3 py-2 text-[15px] font-bold ${r.me ? 'bg-accent-soft' : 'bg-surface-2'}`}>
+              <span className="w-6 text-center">{i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</span>
+              <span className="flex-1 truncate">{r.name}{r.me ? ' (ви)' : ''}</span>
+              <span className="tabular-nums">{r.score} б.</span>
+            </div>
+          ))}
+          {board.me && board.me.rank > 10 && (
+            <div className="px-3 pt-1 text-[14px] font-semibold text-muted">Ваше місце: {board.me.rank} з {board.players} · {board.me.score} б.</div>
+          )}
         </div>
-      ))}
-      {board.me && board.me.rank > 10 && (
-        <div className="px-3 pt-1 text-[14px] font-semibold text-muted">Ваше місце: {board.me.rank} з {board.players} · {board.me.score}/{ROUND}</div>
+      )}
+    </>
+  );
+}
+
+function Daily({ onTrip, canGo, onBack }: { onTrip: (id: string) => void; canGo: (id?: string) => boolean; onBack: () => void }) {
+  const [riddle, setRiddle] = useState<DailyRiddle | null>(null);
+  const [streak, setStreak] = useState(0);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const daily = games.daily as { id: string; q: string; answer: string; fact: string; trip: string }[];
+  useEffect(() => {
+    dailyRiddle(daily).then((r) => (setRiddle(r.riddle), setStreak(r.streak))).catch((e) => setError(e instanceof Error ? e.message : 'Не вдалося завантажити'));
+  }, []);
+  const answer = async (o: string) => {
+    if (busy || riddle?.answer) return;
+    setBusy(true);
+    try {
+      const r = await dailyRiddle(daily, o);
+      setRiddle(r.riddle);
+      setStreak(r.streak);
+      haptic(r.riddle.correct ? 'success' : 'error');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не вдалося надіслати');
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (error) return <p className="py-10 text-center text-[16px] font-bold text-danger">{error}</p>;
+  if (!riddle) return <div className="py-16 text-center text-[16px] font-bold text-muted">Завантаження…</div>;
+  return (
+    <div className="fade-in">
+      <div className="mb-3 flex items-center justify-between text-[14px] font-bold text-muted">
+        <span>{new Date().toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' })}</span>
+        <span>🔥 Серія: {streak} {streak === 1 ? 'день' : streak >= 2 && streak <= 4 ? 'дні' : 'днів'}</span>
+      </div>
+      <div className="card mb-3 p-5 text-[19px] leading-snug font-extrabold">🧩 {riddle.q}</div>
+      <div className="mb-2 text-[15px] font-bold text-muted">Що це за місце?</div>
+      <div className="grid grid-cols-2 gap-2">
+        {riddle.options.map((o) => {
+          const isRight = riddle.answer && o === riddle.right;
+          const isWrong = riddle.answer === o && !riddle.correct;
+          return (
+            <button key={o} type="button" disabled={Boolean(riddle.answer) || busy} onClick={() => answer(o)}
+              className={`flex min-h-14 w-full items-center justify-between gap-2 rounded-2xl px-4 py-3 text-left text-[15px] font-bold transition ${
+                isRight ? 'bg-accent text-accent-ink' : isWrong ? 'bg-danger text-white' : riddle.answer ? 'bg-surface opacity-60' : 'bg-surface shadow-sm active:scale-[0.98]'}`}>
+              <span>{o}</span>
+              {isRight && <Check size={18} className="shrink-0" />}
+              {isWrong && <XIcon size={18} className="shrink-0" />}
+            </button>
+          );
+        })}
+      </div>
+      {riddle.answer && (
+        <div className="mt-4 fade-in">
+          <div className="rounded-2xl bg-surface-2 p-4 text-[15px] leading-snug font-semibold">
+            <b>{riddle.correct ? 'Правильно! +1 бал. ' : `Це ${riddle.right}. `}</b>
+            {riddle.fact}
+          </div>
+          <div className="mt-3 rounded-2xl bg-accent-soft p-4 text-center text-[14px] font-bold">
+            🌙 Нова загадка — завтра. Заходьте щодня, щоб не перервати серію!
+          </div>
+          <div className="mt-3 flex gap-2">
+            {canGo(riddle.trip) && (
+              <button type="button" onClick={() => onTrip(riddle.trip!)} className="flex-1 rounded-2xl bg-surface py-3.5 text-[15px] font-bold shadow-sm">Хочу туди →</button>
+            )}
+            <button type="button" onClick={onBack} className="btn-primary flex-1">До ігор</button>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -98,16 +183,16 @@ export default function Games({ catalog, onClose, onTrip }: { catalog: Catalog; 
   const [result, setResult] = useState<GameResult | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const [boards, setBoards] = useState<Record<string, GameBoard | null>>({});
-  const [boardTab, setBoardTab] = useState<GameId>('city');
+  const [board, setBoard] = useState<GameBoard | null>(null);
+  const [daily, setDaily] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const openTrips = useMemo(() => new Set(catalog.departures.filter((d) => d.free > 0).map((d) => d.trip_id)), [catalog]);
 
   useEffect(() => {
-    if (game) return;
-    loadGameBoard(boardTab).then((b) => setBoards((x) => ({ ...x, [boardTab]: b }))).catch(() => setBoards((x) => ({ ...x, [boardTab]: { top: [], me: null, players: 0 } })));
-  }, [game, boardTab]);
+    if (game || daily) return;
+    loadGameBoard().then(setBoard).catch(() => setBoard({ top: [], me: null, players: 0 }));
+  }, [game, daily]);
 
   const start = (g: GameId) => {
     haptic();
@@ -168,6 +253,15 @@ export default function Games({ catalog, onClose, onTrip }: { catalog: Catalog; 
     }
   };
 
+  // ---------- загадка дня ----------
+  if (daily) {
+    return (
+      <Sheet title="Загадка дня" onClose={onClose}>
+        <Daily onTrip={onTrip} canGo={(id) => Boolean(id && openTrips.has(id))} onBack={() => setDaily(false)} />
+      </Sheet>
+    );
+  }
+
   // ---------- меню ----------
   if (!game) {
     return (
@@ -176,6 +270,14 @@ export default function Games({ catalog, onClose, onTrip }: { catalog: Catalog; 
           <Gift size={22} className="shrink-0 text-accent" />
           Наберіть {games.prize_min} з {ROUND} — отримаєте промокод −{games.prize_percent}% на поїздку
         </div>
+        <button type="button" onClick={() => (haptic(), setDaily(true))} className="mb-3 flex w-full items-center gap-4 rounded-2xl border-2 border-accent bg-surface p-4 text-left active:scale-[0.99]">
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-3xl">🧩</span>
+          <span className="flex-1">
+            <span className="block text-[18px] font-extrabold">Загадка дня</span>
+            <span className="block text-[14px] font-semibold text-muted">Одна загадка щодня · +1 бал і серія 🔥</span>
+          </span>
+          <ArrowRight size={20} className="text-accent" />
+        </button>
         <div className="space-y-3">
           {(Object.keys(META) as GameId[]).map((g) => (
             <button key={g} type="button" onClick={() => start(g)} className="card flex w-full items-center gap-4 p-4 text-left active:scale-[0.99]">
@@ -188,17 +290,7 @@ export default function Games({ catalog, onClose, onTrip }: { catalog: Catalog; 
             </button>
           ))}
         </div>
-        <div className="mt-7 mb-3 flex items-center gap-2 text-[17px] font-extrabold">
-          <Trophy size={20} className="text-warm" /> Таблиця лідерів
-        </div>
-        <div className="mb-3 flex flex-wrap gap-2">
-          {(Object.keys(META) as GameId[]).map((g) => (
-            <button key={g} type="button" onClick={() => setBoardTab(g)} className={`rounded-full px-4 py-2 text-[14px] font-bold ${boardTab === g ? 'bg-ink text-bg' : 'bg-surface'}`}>
-              {META[g].title}
-            </button>
-          ))}
-        </div>
-        <Board board={boards[boardTab] ?? null} />
+        <Board board={board} />
       </Sheet>
     );
   }
@@ -220,7 +312,7 @@ export default function Games({ catalog, onClose, onTrip }: { catalog: Catalog; 
               <div className="text-6xl">{result.score >= 9 ? '🏆' : result.score >= games.prize_min ? '🎉' : result.score >= 5 ? '👍' : '🙂'}</div>
               <div className="mt-2 text-[42px] leading-none font-extrabold tabular-nums">{result.score}<span className="text-muted">/{result.total}</span></div>
               <div className="mt-2 text-[15px] font-semibold text-muted">
-                {result.me ? `Ваше місце в рейтингу: ${result.me.rank} з ${result.players}` : ''}
+                {result.me ? `Загальний рейтинг місяця: ${result.me.rank}-е місце з ${result.players} · ${result.me.score} б.` : ''}
               </div>
             </div>
             {result.promo ? (
@@ -245,9 +337,6 @@ export default function Games({ catalog, onClose, onTrip }: { catalog: Catalog; 
               </button>
             </div>
             <button type="button" onClick={() => setGame(null)} className="mt-2 w-full py-3 text-[15px] font-bold text-accent">Інші ігри та рейтинг</button>
-            <div className="mt-4 mb-3 flex items-center gap-2 text-[17px] font-extrabold">
-              <Trophy size={20} className="text-warm" /> Топ-10
-            </div>
             <Board board={result} />
           </div>
         )}
