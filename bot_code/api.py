@@ -40,9 +40,12 @@ def validate_init_data(init_data: str, bot_token: str) -> dict | None:
     if time.time() - int(pairs.get("auth_date", "0")) > INIT_DATA_MAX_AGE:
         return None
     try:
-        return json.loads(pairs.get("user", "{}")) or None
+        user = json.loads(pairs.get("user", "{}")) or None
     except json.JSONDecodeError:
         return None
+    if user and pairs.get("start_param"):
+        user["_start"] = pairs["start_param"][:64]   # ?startapp=ref_123 — запрошення друга
+    return user
 
 
 @web.middleware
@@ -164,9 +167,12 @@ async def post_me(request: web.Request) -> web.Response:
     user = get_user(request, body)
     if not user:
         return err("unauthorized", 401)
+    from .services import referral_info, remember_app_user
+    await remember_app_user(user)
     async with Session() as s:
         cust = await get_customer(s, user["id"])
         items = await user_bookings(s, user["id"])
+        ref = await referral_info(s, user["id"])
         bookings = [{
             "code": b.code, "status": b.status, "trip_id": b.departure.trip_id,
             "date": b.departure.date.isoformat(),
@@ -177,7 +183,7 @@ async def post_me(request: web.Request) -> web.Response:
         } for b in items]
     saved = ({"phone": cust.phone, "city": cust.city, "address": cust.address, "postcode": cust.postcode,
               "district": cust.district} if cust else None)
-    return web.json_response({"ok": True, "saved": saved, "bookings": bookings,
+    return web.json_response({"ok": True, "saved": saved, "bookings": bookings, "ref": ref,
                               "is_admin": int(user["id"]) in settings.admin_ids})
 
 
@@ -204,6 +210,8 @@ async def post_booking(request: web.Request) -> web.Response:
     name = (body.get("name") or " ".join(filter(None, [user.get("first_name"), user.get("last_name")]))).strip()
     if not clean_postcode(body.get("postcode")):
         return err("Вкажіть поштовий індекс, наприклад 66111 або L-1234.")
+    from .services import remember_app_user
+    await remember_app_user(user)
     try:
         async with Session() as s:
             booking = await create_booking(

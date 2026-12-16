@@ -3,9 +3,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type PromoResult, adminOverview, cancelBooking, childPrice, createBooking, DEMO, joinWaitlist, loadCatalog, loadMe, loadPrivacy, postcodeOk, updateAddress } from './api';
 import Admin from './components/Admin';
 import Games from './components/Games';
+import type { RefInfo } from './api';
 import { PickupStep, ReviewStep, SeatStep, TripList, TripStep } from './components/steps';
 import { BottomBar, Header, Sheet, Stepper } from './components/ui';
-import { closeApp, cloudGet, cloudSet, haptic, inTelegram, onBackButton, openLink, setChrome, userName } from './tg';
+import { closeApp, cloudGet, cloudSet, haptic, inTelegram, onBackButton, openLink, setChrome, tg, userName } from './tg';
 import type { Catalog, Draft, MyBooking } from './types';
 
 const EMPTY: Draft = { tripId: null, departureId: null, pax: 1, kids: 0, kidAges: [], seats: [], auto: true, city: 'saarland', address: '', postcode: '', district: '', phone: '', name: '', comment: '' };
@@ -30,6 +31,8 @@ export default function App() {
   const [myBookings, setMyBookings] = useState<MyBooking[]>([]);
   const [showMy, setShowMy] = useState(false);
   const [gamesOpen, setGamesOpen] = useState(false);
+  const [ref, setRef] = useState<RefInfo | null>(null);
+  const [refOpen, setRefOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ code: string } | null>(null);
@@ -118,6 +121,7 @@ export default function App() {
       const [cat, me] = await Promise.all([loadCatalog(), loadMe().catch(() => ({ saved: null, bookings: [], is_admin: false }))]);
       setCatalog(cat);
       setMyBookings(me.bookings);
+      if ('ref' in me && me.ref) setRef(me.ref);
       if (me.is_admin) {
         setIsAdmin(true);
         adminOverview().then((d) => setAdminCount(d.new_count)).catch(() => {});
@@ -149,8 +153,11 @@ export default function App() {
   const total = useMemo(() => {
     if (!trip || !catalog) return null;
     const fee = draft.auto ? 0 : draft.seats.reduce((s, n) => s + (catalog.seats.find((x) => x.no === n)?.fee ?? 0), 0);
-    return trip.price * (draft.pax - draft.kids) + childPrice(trip) * draft.kids + fee - (promo?.discount ?? 0);
-  }, [trip, catalog, draft, promo]);
+    const base = trip.price * (draft.pax - draft.kids) + childPrice(trip) * draft.kids + fee;
+    // знижка від друга — лише на першу поїздку і якщо не введено інший промокод (так само рахує сервер)
+    const refOff = !promo && ref?.friend_discount ? Math.round((base * ref.friend_discount) / 100) : 0;
+    return base - (promo?.discount ?? 0) - refOff;
+  }, [trip, catalog, draft, promo, ref]);
 
   const go = (n: number) => {
     haptic();
@@ -162,11 +169,12 @@ export default function App() {
   // кнопка «Назад» Telegram
   useEffect(() => {
     if (adminOpen) return () => {};
+    if (refOpen) return onBackButton(() => setRefOpen(false));
     if (gamesOpen) return onBackButton(() => setGamesOpen(false));
     if (showMy) return onBackButton(() => setShowMy(false));
     if (done || step === 0) return onBackButton(null);
     return onBackButton(() => go(step - 1));
-  }, [step, showMy, done, adminOpen, gamesOpen]);
+  }, [step, showMy, done, adminOpen, gamesOpen, refOpen]);
 
   // ---------- валідація кроків ----------
   const phoneOk = draft.phone.replace(/\D/g, '').length >= 7;
@@ -424,6 +432,20 @@ export default function App() {
                   <span className="text-lg font-extrabold text-accent">→</span>
                 </button>
               }
+              friend={
+                <button
+                  type="button"
+                  onClick={() => (haptic(), setRefOpen(true))}
+                  className="mt-2 flex w-full items-center gap-3 rounded-2xl bg-surface px-4 py-3 text-left shadow-sm active:scale-[0.99]"
+                >
+                  <span className="text-2xl">🤝</span>
+                  <span className="flex-1">
+                    <span className="block text-[15px] font-extrabold">Приведи друга</span>
+                    <span className="block text-[13px] font-semibold text-muted">−{ref?.percent ?? 10}% другові й −{ref?.percent ?? 10}% вам</span>
+                  </span>
+                  <span className="text-lg font-extrabold text-accent">→</span>
+                </button>
+              }
             />
           </>
         )}
@@ -449,7 +471,7 @@ export default function App() {
         )}
         {step === 2 && dep && <SeatStep catalog={catalog} dep={dep} draft={draft} setDraft={setDraft} />}
         {step === 3 && <PickupStep catalog={catalog} draft={draft} setDraft={setDraft} />}
-        {step === 4 && trip && dep && total != null && <ReviewStep trip={trip} dep={dep} draft={draft} catalog={catalog} total={total} onPrivacy={openPrivacy} promo={promo} onPromo={setPromo} />}
+        {step === 4 && trip && dep && total != null && <ReviewStep trip={trip} dep={dep} draft={draft} catalog={catalog} total={total} onPrivacy={openPrivacy} promo={promo} onPromo={setPromo} refPercent={!promo ? ref?.friend_discount ?? 0 : 0} refInviter={ref?.inviter ?? null} />}
 
         {error && (
           <div role="alert" className="mt-4 rounded-2xl border-2 border-danger/40 bg-surface p-4 text-[15px] font-bold text-danger">
@@ -478,6 +500,7 @@ export default function App() {
         />
       )}
       {mySheet}
+      {refOpen && <FriendSheet info={ref} botUsername={catalog.bot_username} onClose={() => setRefOpen(false)} />}
       {gamesOpen && (
         <Games
           catalog={catalog}
@@ -498,4 +521,44 @@ export default function App() {
 
 function Centered({ children }: { children: React.ReactNode }) {
   return <div className="mx-auto flex min-h-screen max-w-sm flex-col items-center justify-center px-6 text-center">{children}</div>;
+}
+
+
+function FriendSheet({ info, botUsername, onClose }: { info: RefInfo | null; botUsername?: string; onClose: () => void }) {
+  const uid = tg?.initDataUnsafe?.user?.id;
+  const pct = info?.percent ?? 10;
+  const link = botUsername && uid ? `https://t.me/${botUsername}?start=ref_${uid}` : '';
+  const share = () => {
+    haptic();
+    openLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(`Поїхали разом у мандрівку Європою з SVOI 🚐 За моїм посиланням — −${pct}% на першу поїздку!`)}`);
+  };
+  return (
+    <Sheet title="Приведи друга" onClose={onClose}>
+      <div className="space-y-3 text-[15px] leading-snug font-semibold">
+        <div className="card p-4">🎁 Друг отримує <b>−{pct}%</b> на першу поїздку — знижка спрацює сама під час бронювання.</div>
+        <div className="card p-4">🎟 Ви отримуєте промокод <b>−{pct}%</b>, щойно друг з’їздить з нами. За кожного друга — новий.</div>
+      </div>
+      {link ? (
+        <>
+          <button type="button" onClick={share} className="btn-primary mt-5 w-full">📤 Надіслати другові</button>
+          <div className="mt-3 rounded-2xl bg-surface-2 p-3 text-center text-[13px] font-semibold break-all text-muted">{link}</div>
+        </>
+      ) : (
+        <p className="mt-5 text-center text-[14px] font-semibold text-muted">Відкрийте застосунок через Telegram-бота, щоб отримати своє посилання.</p>
+      )}
+      <div className="mt-5 grid grid-cols-2 gap-2 text-center">
+        <div className="card p-3"><div className="text-2xl font-extrabold">{info?.invited ?? 0}</div><div className="text-[13px] font-semibold text-muted">прийшло за посиланням</div></div>
+        <div className="card p-3"><div className="text-2xl font-extrabold">{info?.rewards.length ?? 0}</div><div className="text-[13px] font-semibold text-muted">ваших промокодів</div></div>
+      </div>
+      {info && info.rewards.length > 0 && (
+        <div className="mt-3 space-y-1.5">
+          {info.rewards.map((r) => (
+            <div key={r.code} className={`flex justify-between rounded-xl px-3 py-2 text-[15px] font-bold ${r.used ? 'bg-surface-2 text-muted line-through' : 'bg-accent-soft'}`}>
+              <span>🎟 {r.code}</span><span>−{pct}%</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </Sheet>
+  );
 }

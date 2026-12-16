@@ -73,7 +73,7 @@ HOW_IT_WORKS = (
 def how_kb():
     return kb.InlineKeyboardMarkup(inline_keyboard=[
         [kb.IB(text=kb.BTN_VAN, callback_data="van_photos"), kb.IB(text="⭐ Відгуки", callback_data="reviews")],
-        [kb.IB(text="🎁 Запросити друга", callback_data="invite")],
+        [kb.IB(text="🤝 Приведи друга — −10%", callback_data="invite")],
         [kb.IB(text="🔒 Політика конфіденційності", callback_data="privacy")],
         [kb.IB(text="🗺 Поїздки та дати", callback_data=kb.StepCb(action="to_trips").pack())],
         [kb.home_button()],
@@ -90,11 +90,20 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
     payload = (command.args or "").strip()
     ref = int(payload[4:]) if payload.startswith("ref_") and payload[4:].isdigit() else None
     is_new = await touch_user(message.from_user, source=payload[:32] or None, referred_by=ref)
-    if is_new and ref:
-        inviter = ref
+    if is_new and ref and ref != message.from_user.id:
+        from ..services import REF_PERCENT
         await notify_admins(message.bot, f"🎁 Новий користувач {escape(message.from_user.full_name)} прийшов "
-                                         f"за запрошенням (ID {inviter}).")
+                                         f"за запрошенням (ID {ref}).")
+        try:
+            await message.bot.send_message(ref, f"🎉 За вашим посиланням прийшов {escape(message.from_user.first_name)}! "
+                                                f"Коли він з'їздить з нами, ви отримаєте промокод −{REF_PERCENT}%.")
+        except Exception:  # noqa: BLE001
+            pass
     await send_welcome(message)
+    if is_new and ref and ref != message.from_user.id:
+        from ..services import REF_PERCENT
+        await message.answer(f"🎁 Вас запросив друг — на першу поїздку діє знижка <b>−{REF_PERCENT}%</b>. "
+                             "Вона врахується автоматично під час бронювання.")
     if payload == "trips":
         text, markup = await trips_overview()
         await message.answer(text, reply_markup=markup)

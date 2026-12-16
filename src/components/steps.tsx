@@ -77,7 +77,7 @@ function reviewWord(n: number): string {
 const MON = ['січ', 'лют', 'бер', 'кві', 'тра', 'чер', 'лип', 'сер', 'вер', 'жов', 'лис', 'гру'];
 const WD = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 
-export function TripList({ catalog, onPick, middle }: { catalog: Catalog; onPick: (t: Trip, dep?: Departure) => void; middle?: ReactNode }) {
+export function TripList({ catalog, onPick, middle, friend }: { catalog: Catalog; onPick: (t: Trip, dep?: Departure) => void; middle?: ReactNode; friend?: ReactNode }) {
   const [country, setCountry] = useState<string | null>(null);
   const byId = new Map(catalog.trips.map((t) => [t.id, t]));
   const next = new Map<string, Departure>();
@@ -143,6 +143,7 @@ export function TripList({ catalog, onPick, middle }: { catalog: Catalog; onPick
       )}
 
       {middle}
+      {friend}
 
       <h2 className="mt-5 mb-2 px-1 text-sm font-extrabold tracking-wide text-muted uppercase">Усі напрямки</h2>
       <div className="-mx-5 mb-3 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
@@ -732,9 +733,10 @@ function PromoBox({ dep, draft, promo, onPromo }: { dep: Departure; draft: Draft
   );
 }
 
-export function ReviewStep({ trip, dep, draft, catalog, total, onPrivacy, promo, onPromo }: { trip: Trip; dep: Departure; draft: Draft; catalog: Catalog; total: number; onPrivacy: () => void; promo: PromoResult | null; onPromo: (p: PromoResult | null) => void }) {
+export function ReviewStep({ trip, dep, draft, catalog, total, onPrivacy, promo, onPromo, refPercent = 0, refInviter = null }: { trip: Trip; dep: Departure; draft: Draft; catalog: Catalog; total: number; onPrivacy: () => void; promo: PromoResult | null; onPromo: (p: PromoResult | null) => void; refPercent?: number; refInviter?: string | null }) {
   const city = catalog.pickup_cities.find((c) => c.id === draft.city)?.name ?? draft.city;
   const fee = draft.auto ? 0 : draft.seats.reduce((s, n) => s + (catalog.seats.find((x) => x.no === n)?.fee ?? 0), 0);
+  const refOff = refPercent ? Math.round(((trip.price * (draft.pax - draft.kids) + childPrice(trip) * draft.kids + fee) * refPercent) / 100) : 0;
   const rows: [string, string][] = [
     ['Поїздка', `${trip.flag} ${trip.short_title}`],
     ['Дата', dep.label],
@@ -781,6 +783,12 @@ export function ReviewStep({ trip, dep, draft, catalog, total, onPrivacy, promo,
           <div className="flex justify-between text-accent">
             <span>🎟 {promo.code}</span>
             <span>−{promo.discount} €</span>
+          </div>
+        )}
+        {refOff > 0 && (
+          <div className="flex justify-between text-accent">
+            <span>🎁 Знижка від друга{refInviter ? ` (${refInviter})` : ''} −{refPercent}%</span>
+            <span>−{refOff} €</span>
           </div>
         )}
         <div className="flex justify-between border-t border-line pt-2 text-lg font-extrabold">

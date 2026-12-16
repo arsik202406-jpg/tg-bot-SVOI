@@ -215,18 +215,23 @@ async def cb_reviews(callback: CallbackQuery):
 
 @router.callback_query(F.data == "invite")
 async def cb_invite(callback: CallbackQuery, bot: Bot):
+    from ..services import REF_PERCENT, referral_info
     await callback.answer()
     me = await bot.me()
     link = f"https://t.me/{me.username}?start=ref_{callback.from_user.id}"
     share = ("https://t.me/share/url?url=" + quote(link) + "&text=" +
-             quote("Поїхали разом у мандрівку Європою з SVOI 🚐 Маленькі групи, забирають від дому!"))
+             quote(f"Поїхали разом у мандрівку Європою з SVOI 🚐 За моїм посиланням — −{REF_PERCENT}% на першу поїздку!"))
     async with Session() as s:
-        invited = await s.scalar(select(func.count(BotUser.user_id)).where(BotUser.referred_by == callback.from_user.id)) or 0
+        info = await referral_info(s, callback.from_user.id)
+    codes = "".join(f"\n🎟 <code>{r['code']}</code>{' (використано)' if r['used'] else ''}" for r in info["rewards"])
     await callback.message.answer(
-        "🎁 <b>Запросіть друга</b>\n\n"
-        "Надішліть другові своє посилання. Коли він уперше поїде з нами — "
-        "ви обоє отримаєте <b>безкоштовний вибір місця</b> в наступній поїздці.\n\n"
-        f"Ваше посилання:\n<code>{link}</code>\n\nЗа вашим посиланням прийшло: {invited}",
+        "🤝 <b>Приведи друга</b>\n\n"
+        f"• Друг отримує <b>−{REF_PERCENT}%</b> на першу поїздку — знижка спрацює сама.\n"
+        f"• Ви отримуєте промокод <b>−{REF_PERCENT}%</b>, щойно друг з'їздить з нами.\n"
+        "• Без обмежень: кожен новий друг — новий промокод.\n\n"
+        f"Ваше посилання:\n<code>{link}</code>\n\n"
+        f"Прийшло за вашим посиланням: <b>{info['invited']}</b>"
+        + (f"\nВаші подарунки:{codes}" if codes else ""),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[IB(text="📤 Надіслати другові", url=share)], [kb.home_button()]]))
 
 

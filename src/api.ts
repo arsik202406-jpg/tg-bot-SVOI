@@ -71,8 +71,10 @@ export async function loadCatalog(): Promise<Catalog> {
   return request<Catalog>('/api/catalog');
 }
 
-export async function loadMe(): Promise<{ saved: SavedContact | null; bookings: MyBooking[]; is_admin?: boolean }> {
-  if (DEMO) return { saved: null, bookings: [], is_admin: params.has('admin') };
+export interface RefInfo { percent: number; invited: number; rewards: { code: string; used: boolean }[]; friend_discount: number; inviter: string | null }
+
+export async function loadMe(): Promise<{ saved: SavedContact | null; bookings: MyBooking[]; is_admin?: boolean; ref?: RefInfo }> {
+  if (DEMO) return { saved: null, bookings: [], is_admin: params.has('admin'), ref: { percent: 10, invited: 2, rewards: [{ code: 'DRUGDEMO', used: false }], friend_discount: params.has('friend') ? 10 : 0, inviter: params.has('friend') ? 'Ірина' : null } };
   if (!initData()) return { saved: null, bookings: [] };
   return request('/api/me', { initData: initData() });
 }
