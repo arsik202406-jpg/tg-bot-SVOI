@@ -207,3 +207,34 @@ def closed_reason(trip: dict, d: date) -> tuple[str, bool] | None:
         elif (a <= md <= b) if a <= b else (md >= a or md <= b):  # щорічно, можна через Новий рік
             return note, soft
     return None
+
+
+# ---------- Що входить у вартість (однаково для всіх поїздок) ----------
+
+def included(trip: dict) -> tuple[list[str], list[str]]:
+    inc = ["Дорога туди й назад на Opel Vivaro",
+           "Забираємо від дому й привозимо додому (Саарланд, Трір, Люксембург)",
+           "Пальне, платні дороги, віньєтки та паркування бусу"]
+    if trip.get("days", 1) > 1:
+        inc.append("Готель і сніданок")
+    exc = ["Вхідні квитки: музеї, замки, парки, кораблики, терми, оглядові майданчики",
+           "Обіди, вечері та дегустації",
+           "Особисті витрати й сувеніри"]
+    return inc, exc
+
+
+def included_text(trip: dict) -> str:
+    inc, exc = included(trip)
+    return "\n".join(["✅ <b>Входить у вартість</b>"] + [f"• {x}" for x in inc]
+                     + ["", "➖ <b>Оплачуєте самі</b>"] + [f"• {x}" for x in exc])
+
+
+def returns_late(trip: dict) -> bool:
+    """Чи повертаємось пізно — після 21:30 (за останнім рядком програми: «≈ 02:30» або «(≈ 23:45)»)."""
+    import re as _re
+    for line in reversed(trip.get("program", [])):
+        m = _re.search(r"≈\s*([0-2]?\d):([0-5]\d)", line)
+        if m:
+            h, mi = int(m[1]), int(m[2])
+            return h * 60 + mi >= 21 * 60 + 30 or h < 6
+    return False

@@ -143,6 +143,10 @@ def _catalog_text() -> str:
         lines.append("Головне: " + "; ".join(t.get("highlights", [])))
         if t.get("program"):
             lines.append("Програма: " + " | ".join(t["program"]))
+        inc, exc = cat.included(t)
+        lines.append("Входить: " + "; ".join(inc) + ". Не входить: " + "; ".join(exc))
+        if t.get("notes"):
+            lines.append("Важливо: " + " ".join(t["notes"]))
     return "\n".join(lines)
 
 

@@ -178,8 +178,12 @@ async def _departure_jobs(bot: Bot, dep: Departure, now: datetime) -> None:
     # 7) Група: подяка ввечері в день повернення й нагадування зранку перед очищенням
     from .handlers.tripday import group_reminder, trip_end
     end = trip_end(dep)
-    for kind, start, stop in (("thanks", at(end, 21), at(end + timedelta(days=1), 10)),
-                              ("cleanup", at(end + timedelta(days=1), 10), at(end + timedelta(days=1), 21))):
+    # Пізнє повернення (після 21:00 чи після півночі) — дякуємо вже зранку, коли всі вдома й виспались
+    late = cat.returns_late(cat.TRIPS_BY_ID.get(dep.trip_id, {}))
+    plan = ((("morning", at(end + timedelta(days=1), 9), at(end + timedelta(days=1), 21)),) if late else
+            (("thanks", at(end, 21), at(end + timedelta(days=1), 10)),
+             ("cleanup", at(end + timedelta(days=1), 10), at(end + timedelta(days=1), 21))))
+    for kind, start, stop in plan:
         if start <= now < stop and dep.status != "cancelled":
             async with Session() as s:
                 if await job_done(s, f"group_{kind}:{dep.id}"):

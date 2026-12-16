@@ -249,6 +249,26 @@ export function TripStep({ trip, catalog, departures, draft, setDraft, onWaitlis
               )}
             </>
           )}
+          {trip.included && (
+            <div className="mt-4 grid gap-3 rounded-xl bg-surface-2 px-4 py-3">
+              <div>
+                <div className="text-[15px] font-bold">✅ Входить у вартість</div>
+                <ul className="mt-1.5 space-y-1">
+                  {trip.included.map((n) => (
+                    <li key={n} className="text-[14px] leading-snug">• {n}</li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <div className="text-[15px] font-bold">➖ Оплачуєте самі</div>
+                <ul className="mt-1.5 space-y-1">
+                  {(trip.excluded ?? []).map((n) => (
+                    <li key={n} className="text-[14px] leading-snug">• {n}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          )}
           {trip.notes && trip.notes.length > 0 && (
             <div className="mt-4 rounded-xl bg-surface-2 px-4 py-3">
               <div className="text-[15px] font-bold">ℹ️ Корисно знати</div>
