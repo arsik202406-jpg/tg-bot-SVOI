@@ -6,14 +6,15 @@ import { haptic, openLink } from '../tg';
 import type { Catalog } from '../types';
 import { Sheet } from './ui';
 
-type GameId = 'city' | 'xmas';
+type GameId = 'city' | 'xmas' | 'facts';
 interface Q { id: string; answer: string; fact: string; img?: string; trip?: string; q?: string; options?: string[] }
 
-const BANK: Record<GameId, Q[]> = { city: games.city as Q[], xmas: games.xmas as Q[] };
+const BANK: Record<GameId, Q[]> = { city: games.city as Q[], xmas: games.xmas as Q[], facts: games.facts as Q[] };
 const ROUND = games.round;
 const META: Record<GameId, { title: string; emoji: string; sub: string }> = {
   city: { title: 'Вгадай місто', emoji: '🗺', sub: 'Фото з наших поїздок — оберіть, що це за місце' },
   xmas: { title: 'Різдвяний квіз', emoji: '🎄', sub: 'Ярмарки, глінтвейн і традиції Європи' },
+  facts: { title: 'Правда чи ні', emoji: '🧠', sub: 'Дивні закони й факти Європи, які мало хто знає' },
 };
 
 function shuffle<T>(a: T[]): T[] {
@@ -28,6 +29,7 @@ function shuffle<T>(a: T[]): T[] {
 function makeRound(game: GameId): { q: Q; options: string[] }[] {
   const bank = BANK[game];
   return shuffle(bank).slice(0, ROUND).map((q) => {
+    if (game === 'facts') return { q, options: q.options ?? [] };
     if (game === 'xmas') return { q, options: shuffle(q.options ?? []) };
     const others = shuffle(Array.from(new Set(bank.map((b) => b.answer).filter((a) => a !== q.answer)))).slice(0, 3);
     return { q, options: shuffle([q.answer, ...others]) };
@@ -155,7 +157,7 @@ export default function Games({ catalog, onClose, onTrip }: { catalog: Catalog; 
         <div className="mt-7 mb-3 flex items-center gap-2 text-[17px] font-extrabold">
           <Trophy size={20} className="text-warm" /> Таблиця лідерів
         </div>
-        <div className="mb-3 flex gap-2">
+        <div className="mb-3 flex flex-wrap gap-2">
           {(Object.keys(META) as GameId[]).map((g) => (
             <button key={g} type="button" onClick={() => setBoardTab(g)} className={`rounded-full px-4 py-2 text-[14px] font-bold ${boardTab === g ? 'bg-ink text-bg' : 'bg-surface'}`}>
               {META[g].title}
@@ -240,7 +242,7 @@ export default function Games({ catalog, onClose, onTrip }: { catalog: Catalog; 
         ) : (
           <div className="card mb-3 p-5 text-[19px] leading-snug font-extrabold">{cur.q.q}</div>
         )}
-        <div className={game === 'city' ? 'grid grid-cols-2 gap-2' : 'space-y-2'}>
+        <div className={game === 'city' || game === 'facts' ? 'grid grid-cols-2 gap-2' : 'space-y-2'}>
           {cur.options.map((o) => {
             const isRight = picked && o === cur.q.answer;
             const isWrong = picked === o && !right;
@@ -264,7 +266,7 @@ export default function Games({ catalog, onClose, onTrip }: { catalog: Catalog; 
         {picked && (
           <div className="mt-4 fade-in">
             <div className="rounded-2xl bg-surface-2 p-4 text-[15px] leading-snug font-semibold">
-              <b>{right ? 'Правильно! ' : `Це ${cur.q.answer}. `}</b>
+              <b>{right ? 'Правильно! ' : game === 'facts' ? `Насправді — ${cur.q.answer.toLowerCase()}. ` : `Це ${cur.q.answer}. `}</b>
               {cur.q.fact}
             </div>
             <div className="mt-3 flex gap-2">
