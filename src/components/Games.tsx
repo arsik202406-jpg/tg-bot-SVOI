@@ -26,9 +26,43 @@ function shuffle<T>(a: T[]): T[] {
   return x;
 }
 
+// Питання, які гравець уже бачив, — щоб наступні раунди не повторювались
+const seenKey = (g: GameId) => `svoi_seen_${g}`;
+function loadSeen(g: GameId): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(seenKey(g)) || '[]');
+  } catch {
+    return [];
+  }
+}
+function saveSeen(g: GameId, ids: string[]) {
+  try {
+    localStorage.setItem(seenKey(g), JSON.stringify(ids));
+  } catch {
+    /* сховище недоступне — просто без пам'яті */
+  }
+}
+
 function makeRound(game: GameId): { q: Q; options: string[] }[] {
   const bank = BANK[game];
-  return shuffle(bank).slice(0, ROUND).map((q) => {
+  let seen = loadSeen(game);
+  let fresh = shuffle(bank.filter((q) => !seen.includes(q.id)));
+  if (fresh.length < ROUND) {
+    // нові питання закінчились — беремо залишок і починаємо коло спочатку
+    const rest = shuffle(bank.filter((q) => seen.includes(q.id)));
+    fresh = [...fresh, ...rest];
+    seen = [];
+  }
+  const picked: Q[] = [];
+  const answers = new Set<string>();
+  for (const q of fresh) {
+    if (picked.length >= ROUND) break;
+    if (game === 'city' && answers.has(q.answer)) continue; // одне місто — один раз за раунд
+    picked.push(q);
+    answers.add(q.answer);
+  }
+  saveSeen(game, [...seen, ...picked.map((q) => q.id)]);
+  return picked.map((q) => {
     if (game === 'facts') return { q, options: q.options ?? [] };
     if (game === 'xmas') return { q, options: shuffle(q.options ?? []) };
     const others = shuffle(Array.from(new Set(bank.map((b) => b.answer).filter((a) => a !== q.answer)))).slice(0, 3);
