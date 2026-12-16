@@ -216,3 +216,21 @@ export async function adminPrice(tripId: string, price: number | null): Promise<
   if (DEMO) return { price: price ?? 0, child_price: (price ?? 0) - 15 };
   return request('/api/admin/price', price === null ? { trip_id: tripId, reset: true, initData: initData() } : { trip_id: tripId, price, initData: initData() });
 }
+
+// ---------- Ігри ----------
+export interface BoardRow { name: string; score: number; total: number; me: boolean }
+export interface GameBoard { top: BoardRow[]; me: { rank: number; score: number } | null; players: number }
+export interface GameResult extends GameBoard { score: number; total: number; promo: string | null; percent: number }
+
+export async function sendGameResult(game: string, answers: { id: string; answer: string }[], bank: { id: string; answer: string }[]): Promise<GameResult> {
+  if (DEMO || !initData()) {
+    const score = answers.filter((a) => bank.find((q) => q.id === a.id)?.answer === a.answer).length;
+    return { score, total: answers.length, promo: score >= 8 ? 'GRADEMO1' : null, percent: 5, top: [{ name: 'Гравець', score, total: answers.length, me: true }], me: { rank: 1, score }, players: 1 };
+  }
+  return request('/api/game/result', { game, answers, initData: initData() });
+}
+
+export async function loadGameBoard(game: string): Promise<GameBoard> {
+  if (DEMO) return { top: [{ name: 'Ірина К.', score: 10, total: 10, me: false }, { name: 'Тарас', score: 8, total: 10, me: false }], me: null, players: 2 };
+  return request('/api/game/board', { game, initData: initData() });
+}
