@@ -42,6 +42,8 @@ def clean_postcode(value: str | None) -> str:
 
 def full_address(b) -> str:
     """Адреса для показу: «вулиця, будинок, місто · 66111 · район Х»."""
+    if not b.address:
+        return "адресу ще не вказано"
     parts = [b.address]
     if getattr(b, "postcode", None):
         parts.append(b.postcode)
@@ -223,8 +225,10 @@ async def create_booking(
     if any(a > cat.CHILD_MAX_AGE for a in ages):
         raise BookingError(f"Дитячий тариф діє до {cat.CHILD_MAX_AGE + 1} років.")
     name, phone, address = name.strip()[:128], phone.strip()[:32], address.strip()[:500]
-    if not name or not phone or not address:
-        raise BookingError("Заповніть, будь ласка, ім'я, телефон і адресу.")
+    if not name or not phone:
+        raise BookingError("Заповніть, будь ласка, ім'я і телефон.")
+    if address and len(address) < 5:
+        raise BookingError("Напишіть повну адресу або залиште поле порожнім.")
 
     taken = await taken_seats(session, dep.id)
     auto = not seats
@@ -286,8 +290,9 @@ async def create_booking(
         if not cust:
             cust = Customer(user_id=user_id)
             session.add(cust)
-        cust.name, cust.username, cust.phone, cust.city, cust.address = name, username, phone, city, address
-        cust.postcode, cust.district = booking.postcode, booking.district
+        cust.name, cust.username, cust.phone, cust.city = name, username, phone, city
+        if address:  # порожня адреса не стирає збережену
+            cust.address, cust.postcode, cust.district = address, booking.postcode, booking.district
 
     await session.commit()
     await session.refresh(booking, ["departure"])
@@ -388,7 +393,7 @@ def booking_admin_text(b: Booking, title: str = "🆕 Нова заявка") ->
 
 def map_query(b) -> str:
     """Рядок для пошуку на карті: адреса + індекс (індекс розрізняє однакові вулиці в сусідніх містах)."""
-    q = b.address
+    q = b.address or f"{b.city}, {b.name}"
     if getattr(b, "postcode", None) and b.postcode not in q:
         q = f"{q}, {b.postcode}"
     return q
@@ -520,9 +525,16 @@ async def notify_new_booking(bot: Bot, booking: Booking) -> None:
     text = ("✅ <b>Заявку прийнято!</b>\n\n" + booking_client_text(booking) +
             "\n\n" + payment_note(booking.departure.trip_id) +
             "\nМенеджер підтвердить бронь, а напередодні ввечері напишемо точний час, коли під'їдемо.")
+    markup = client_after_booking_kb()
+    if not booking.address:
+        from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+        from .handlers.address_edit import EditAddrCb
+        text += "\n\n📍 <b>Залишилось додати адресу</b>, звідки вас забрати. Натисніть кнопку нижче."
+        markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text="📍 Додати адресу", callback_data=EditAddrCb(booking=booking.id).pack())], *markup.inline_keyboard])
     try:
         with keep():  # підтвердження броні ніколи не видаляється з чату
-            await bot.send_message(booking.user_id, text, reply_markup=client_after_booking_kb())
+            await bot.send_message(booking.user_id, text, reply_markup=markup)
     except Exception as e:  # noqa: BLE001
         log.warning("Не вдалося надіслати підтвердження клієнту %s: %s", booking.user_id, e)
 

@@ -182,14 +182,14 @@ export default function App() {
     true,
     Boolean(dep && dep.free >= draft.pax) && draft.kidAges.slice(0, draft.kids).every((a) => a !== null && a !== undefined) && draft.kidAges.length >= draft.kids,
     draft.auto || draft.seats.length === draft.pax,
-    draft.address.trim().length >= 5 && postcodeOk(draft.postcode) && phoneOk && draft.name.trim().length >= 2,
+    (!draft.address.trim() || (draft.address.trim().length >= 5 && postcodeOk(draft.postcode))) && phoneOk && draft.name.trim().length >= 2,
     true,
   ][step];
   const nextHint = [
     '',
     !dep ? 'Оберіть дату' : draft.kids > 0 && !(draft.kidAges.length >= draft.kids && draft.kidAges.slice(0, draft.kids).every((a) => a !== null)) ? 'Вкажіть вік дітей' : '',
     !draft.auto && draft.seats.length !== draft.pax ? `Оберіть ${draft.pax - draft.seats.length} ще` : '',
-    draft.address.trim().length < 5 ? 'Вкажіть адресу' : !postcodeOk(draft.postcode) ? 'Вкажіть поштовий індекс' : draft.name.trim().length < 2 ? 'Вкажіть ім’я' : !phoneOk ? 'Вкажіть телефон' : '',
+    draft.address.trim() && draft.address.trim().length < 5 ? 'Допишіть адресу' : draft.address.trim() && !postcodeOk(draft.postcode) ? 'Вкажіть поштовий індекс' : draft.name.trim().length < 2 ? 'Вкажіть ім’я' : !phoneOk ? 'Вкажіть телефон' : '',
     '',
   ][step];
 
@@ -288,7 +288,7 @@ export default function App() {
                     {b.auto ? ' (будь-які)' : ''}
                   </div>
                   <div>
-                    📍 {b.city}, {b.address}
+                    📍 {b.city}, {b.address || 'адресу ще не вказано'}
                     {b.postcode ? `, ${b.postcode}` : ''}
                     {b.district ? `, район ${b.district}` : ''}
                   </div>
@@ -337,7 +337,7 @@ export default function App() {
                       onClick={() => setEditing({ code: b.code, address: b.address, postcode: b.postcode || '', district: b.district || '' })}
                       className="flex-1 rounded-xl border-2 border-line py-3 text-[15px] font-bold"
                     >
-                      ✏️ Змінити адресу
+                      ✏️ {b.address ? 'Змінити адресу' : 'Додати адресу'}
                     </button>
                     <button type="button" onClick={() => setConfirmCancel(b.code)} className="flex-1 rounded-xl border-2 border-line py-3 text-[15px] font-bold text-danger">
                       Скасувати

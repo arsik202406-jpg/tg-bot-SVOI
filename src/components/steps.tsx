@@ -177,7 +177,7 @@ export function TripList({ catalog, onPick, middle, friend }: { catalog: Catalog
                 </div>
                 <div className="mt-0.5 text-[13px] font-semibold text-muted">{t.flag} {t.country} · {t.duration}</div>
                 <div className={`mt-1 inline-flex items-center gap-1 text-[13px] font-bold ${d ? 'text-accent' : 'text-muted'}`}>
-                  {d ? <><Clock size={13} /> {d.label}</> : <><Bell size={13} /> Дати скоро</>}
+                  {d ? <><Clock size={13} /> {d.label}</> : <span className="text-accent">🙋 Хочу поїхати →</span>}
                 </div>
               </div>
             </button>
@@ -333,7 +333,7 @@ export function TripStep({ trip, catalog, departures, draft, setDraft, onWaitlis
               className="btn-primary mt-4 flex w-full items-center justify-center gap-2"
             >
               <Bell size={19} />
-              {waitlisted ? 'Готово! Повідомимо першими' : 'Повідомити, коли з’являться'}
+              {waitlisted ? 'Готово! Напишемо вам першими' : 'Хочу поїхати'}
             </button>
           </div>
         ) : (
@@ -618,7 +618,7 @@ export function PickupStep({ catalog, draft, setDraft }: { catalog: Catalog; dra
       <section className="space-y-3">
         <label className="block">
           <span className="mb-2 flex items-center gap-1.5 px-1 text-[15px] font-extrabold">
-            <MapPin size={17} /> Адреса
+            <MapPin size={17} /> Адреса <span className="font-semibold text-muted">(можна пізніше)</span>
           </span>
           <input
             className="field"
@@ -648,7 +648,7 @@ export function PickupStep({ catalog, draft, setDraft }: { catalog: Catalog; dra
             <input className="field" value={draft.district} onChange={(e) => setDraft({ district: e.target.value })} placeholder="напр. Burbach" />
           </label>
         </div>
-        <p className="-mt-1 px-1 text-[13px] font-semibold text-muted">Індекс потрібен: у сусідніх містах бувають однакові вулиці.</p>
+        <p className="-mt-1 px-1 text-[13px] font-semibold text-muted">Адресу можна додати потім у «Мої». Якщо пишете адресу, вкажіть і індекс.</p>
 
         <label className="block">
           <span className="mb-2 block px-1 text-[15px] font-extrabold">Ім’я</span>
@@ -774,7 +774,7 @@ export function ReviewStep({ trip, dep, draft, catalog, total, onPrivacy, promo,
     ['Дата', dep.label],
     ['Пасажирів', draft.kids ? `${draft.pax} (з них дітей: ${draft.kids}, вік ${draft.kidAges.slice(0, draft.kids).join(', ')})` : String(draft.pax)],
     ['Місця', draft.auto ? 'будь-які вільні' : [...draft.seats].sort((a, b) => a - b).join(', ')],
-    ['Звідки', `${city}, ${draft.address}, ${draft.postcode.toUpperCase()}${draft.district.trim() ? `, район ${draft.district.trim()}` : ''}`],
+    ['Звідки', draft.address.trim() ? `${city}, ${draft.address}, ${draft.postcode.toUpperCase()}${draft.district.trim() ? `, район ${draft.district.trim()}` : ''}` : `${city}, адресу додасте пізніше`],
     ['Ім’я', draft.name],
     ['Телефон', draft.phone],
   ];

@@ -137,7 +137,9 @@ async def _departure_jobs(bot: Bot, dep: Departure, now: datetime) -> None:
                         b.user_id,
                         f"🚐 <b>Завтра поїздка!</b>\n{trip.get('flag', '')} {escape(trip.get('short_title', ''))}, "
                         f"{cat.fmt_departure(dep.date, days)}\n\n{when}📍 {escape(full_address(b))}\n"
-                        f"👥 {b.pax} ос. · 💶 {b.price_total} €\n\n<b>Підтвердіть, будь ласка, що ви їдете:</b>",
+                        f"👥 {b.pax} ос. · 💶 {b.price_total} €\n"
+                        + ("❗️ Напишіть, будь ласка, адресу: «Мої бронювання» → змінити адресу.\n" if not b.address else "")
+                        + "\n<b>Підтвердіть, будь ласка, що ви їдете:</b>",
                         reply_markup=attend_kb(b.id))
             except Exception as e:  # noqa: BLE001
                 log.warning("Підтвердження %s: %s", b.code, e)

@@ -135,7 +135,7 @@ def trip_kb(trip_id: str, deps: list[tuple[int, str, int]], photos: int = 0) -> 
         else:
             kb.append([IB(text=f"📅 {label} · місць немає", callback_data=WaitCb(trip=trip_id).pack())])
     if not deps or all(f <= 0 for _, _, f in deps):
-        kb.append([IB(text="🔔 Повідомити, коли з'являться дати", callback_data=WaitCb(trip=trip_id).pack())])
+        kb.append([IB(text="🙋 Хочу поїхати", callback_data=WaitCb(trip=trip_id).pack())])
     kb.append([IB(text="📝 Запропонувати свою дату", callback_data=ProposeCb(trip=trip_id).pack())])
     kb.append([IB(text="⬅️ До всіх поїздок", callback_data=StepCb(action="to_trips").pack())])
     return InlineKeyboardMarkup(inline_keyboard=kb)
