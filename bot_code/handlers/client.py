@@ -233,7 +233,7 @@ def trip_caption(trip: dict, has_dates: bool) -> str:
     if trip.get("pickup_time"):
         lines.append(f"\n🕕 Виїзд із Саарбрюккена ≈ {trip['pickup_time']}")
     lines.append(f"🚐 Поїздка відбудеться, коли збереться від {settings.MIN_PAX} людей")
-    lines.append("\nОберіть дату 👇" if has_dates else "\nДати ще не призначені — натисніть «Повідомити», і ми напишемо першими.")
+    lines.append("\nОберіть дату 👇" if has_dates else "\nДати ще не призначені — натисніть «Хочу поїхати», і ми напишемо вам першими.")
     caption = "\n".join(lines)
     return caption[:1020]
 
@@ -553,6 +553,9 @@ async def ask_address(message: Message, state: FSMContext, other: bool = False):
         f"<b>Напишіть адресу, звідки вас забрати</b>\n({example}, наприклад: <i>Bahnhofstraße 12, Saarbrücken</i>)\n"
         "Поштовий індекс спитаю наступним кроком.",
         reply_markup=kb.cancel_kb())
+    await message.answer("Ще не знаєте точної адреси? Додасте потім 👇", reply_markup=kb.InlineKeyboardMarkup(
+        inline_keyboard=[[kb.IB(text="➡️ Вкажу адресу пізніше",
+                                callback_data=kb.StepCb(action="later_address").pack())]]))
 
 
 @router.callback_query(kb.StepCb.filter(F.action == "use_saved"), Book.saved_address)
@@ -570,6 +573,14 @@ async def cb_new_address(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await callback.message.delete()
     await ask_address(callback.message, state)
+
+
+@router.callback_query(kb.StepCb.filter(F.action == "later_address"), Book.address)
+async def cb_later_address(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await state.update_data(address="", postcode=None, district=None)
+    await ask_phone(callback.message, state, callback.from_user.id)
 
 
 @router.message(Book.address, F.text)
@@ -687,7 +698,7 @@ async def show_summary(message: Message, state: FSMContext):
         f"👥 Пасажирів: {data['pax']}"
         + (f" (з них дітей: {kids}, вік {', '.join(map(str, data.get('child_ages') or []))})" if kids else "") + "\n"
         f"💺 Місця: {seats_line}\n"
-        f"📍 {escape(data['city'])}: {escape(data['address'])}, {escape(data.get('postcode') or '')}"
+        f"📍 {escape(data['city'])}: {escape(data['address'] or 'адресу додасте пізніше')} {escape(data.get('postcode') or '')}"
         + (f", район {escape(data['district'])}" if data.get("district") else "") + "\n"
         f"📞 {escape(data['phone'])}\n"
     )

@@ -131,10 +131,14 @@ async def render_route(dep_id: int) -> tuple[str, InlineKeyboardMarkup]:
         bookings = active_bookings(dep)
         label, dest, arrive = departure_label(dep), dep_destination(dep), dep_arrive_dt(dep)
         prefs = get_prefs(dep)
+    no_addr = [b.name for b in bookings if not b.address]
+    bookings = [b for b in bookings if b.address]
     home = await home_address()
     head = (f"🗺 <b>Маршрут збору</b>\n{escape(label)}\n\n"
             f"🏠 Виїзд: {escape(home) if home else '<i>не вказано</i>'}\n"
             f"🏁 Куди: {escape(dest)}\n🕚 Бути на місці: <b>{arrive.strftime('%H:%M')}</b>\n")
+    if no_addr:
+        head += f"❗️ Ще без адреси (не в маршруті): {escape(', '.join(no_addr))}\n"
     if not home:
         return head + "\nСпершу вкажіть адресу, звідки ви виїжджаєте 👇", route_kb(dep_id, None, prefs=prefs)
     stops = [Stop(b.id, b.name, map_address(map_query(b), b.city), b.pax, b.phone) for b in bookings]

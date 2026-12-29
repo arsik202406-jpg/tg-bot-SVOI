@@ -210,7 +210,7 @@ async def post_booking(request: web.Request) -> web.Response:
     city_id = body.get("city") or "saarland"
     city = cat.PICKUP_BY_ID.get(city_id, {}).get("name", str(city_id))
     name = (body.get("name") or " ".join(filter(None, [user.get("first_name"), user.get("last_name")]))).strip()
-    if not clean_postcode(body.get("postcode")):
+    if str(body.get("address") or "").strip() and not clean_postcode(body.get("postcode")):
         return err("Вкажіть поштовий індекс, наприклад 66111 або L-1234.")
     from .services import remember_app_user
     await remember_app_user(user)

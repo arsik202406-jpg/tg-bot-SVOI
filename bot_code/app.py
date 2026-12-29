@@ -91,6 +91,8 @@ async def main() -> None:
     await init_db()
     from .admin_api import load_prices
     await load_prices()
+    from .seed import seed_dates
+    await seed_dates()
     bot = Bot(settings.token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     bot.session.middleware(TrackRequests())
     dp = build_dispatcher()
