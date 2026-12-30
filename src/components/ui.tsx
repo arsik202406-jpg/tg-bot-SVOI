@@ -51,26 +51,30 @@ export function Header({ theme, onTheme, onMy, myCount, onAdmin, adminCount }: {
   );
 }
 
-export function Stepper({ step }: { step: number }) {
+export function Stepper({ step: raw }: { step: number }) {
+  // картка поїздки — ще не анкета: рахуємо лише кроки самої броні
+  const labels = STEP_LABELS.slice(2);
+  const step = raw - 2;
   return (
-    <div className="px-5 pt-1 pb-3" aria-label={`Крок ${step + 1} з ${STEP_LABELS.length}`}>
+    <div className="px-5 pt-1 pb-3" aria-label={`Крок ${step + 1} з ${labels.length}`}>
       <div className="flex gap-1.5">
-        {STEP_LABELS.map((_, i) => (
-          <div key={i} className={`h-1.5 flex-1 rounded-full transition-colors ${i <= step ? 'bg-accent' : 'bg-line'}`} />
+        {labels.map((_, i) => (
+          <div key={i} className={`h-1.5 flex-1 rounded-full transition-colors duration-500 ${i <= step ? 'bg-accent' : 'bg-line'}`} />
         ))}
       </div>
       <div className="mt-2 flex items-baseline justify-between text-sm">
-        <span className="font-extrabold">{STEP_LABELS[step]}</span>
+        <span className="font-extrabold">{labels[step]}</span>
         <span className="font-semibold text-muted">
-          Крок {step + 1} з {STEP_LABELS.length}
+          Крок {step + 1} з {labels.length}
         </span>
       </div>
     </div>
   );
 }
 
-export function BottomBar({ total, label, disabled, loading, onClick, hint }: {
+export function BottomBar({ total, totalLabel = 'Разом', label, disabled, loading, onClick, hint }: {
   total?: number | null;
+  totalLabel?: string;
   label: string;
   disabled?: boolean;
   loading?: boolean;
@@ -78,15 +82,15 @@ export function BottomBar({ total, label, disabled, loading, onClick, hint }: {
   hint?: string;
 }) {
   return (
-    <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/95 px-5 pt-3 pb-[max(14px,env(safe-area-inset-bottom))] backdrop-blur">
+    <div className="slide-up fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/95 px-5 pt-3 pb-[max(14px,env(safe-area-inset-bottom))] backdrop-blur">
       <div className="mx-auto flex max-w-xl items-center gap-4">
         {total != null && (
           <div className="shrink-0 leading-tight">
-            <div className="text-xs font-semibold text-muted">Разом</div>
+            <div className="text-xs font-semibold text-muted">{totalLabel}</div>
             <div className="text-2xl font-extrabold">{total} €</div>
           </div>
         )}
-        <button type="button" className="btn-primary flex-1 px-4" disabled={disabled || loading} onClick={onClick}>
+        <button type="button" className="btn-primary sheen flex-1 px-4" disabled={disabled || loading} onClick={onClick}>
           {loading ? 'Зачекайте…' : label}
         </button>
       </div>

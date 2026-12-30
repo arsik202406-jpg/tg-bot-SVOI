@@ -193,6 +193,18 @@ export default function App() {
     '',
   ][step];
 
+  const wantTrip = async () => {
+    if (!trip) return;
+    if (!inTelegram && !DEMO) return openLink(manager);
+    try {
+      await joinWaitlist(trip.id);
+      haptic('success');
+      setWaitlisted((w) => ({ ...w, [trip.id]: true }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Помилка');
+    }
+  };
+
   const submit = async () => {
     if (!dep) return;
     setSubmitting(true);
@@ -401,7 +413,7 @@ export default function App() {
           Демо-режим: це попередній перегляд, бронювання не надсилаються.
         </div>
       )}
-      {step > 0 && <Stepper step={step} />}
+      {step > 1 && <Stepper step={step} />}
 
       <main key={step} className="px-5 fade-in">
         {step === 0 && (
@@ -457,16 +469,7 @@ export default function App() {
             draft={draft}
             setDraft={setDraft}
             waitlisted={Boolean(waitlisted[trip.id])}
-            onWaitlist={async () => {
-              if (!inTelegram && !DEMO) return openLink(manager);
-              try {
-                await joinWaitlist(trip.id);
-                haptic('success');
-                setWaitlisted((w) => ({ ...w, [trip.id]: true }));
-              } catch (e) {
-                setError(e instanceof Error ? e.message : 'Помилка');
-              }
-            }}
+            onWaitlist={wantTrip}
           />
         )}
         {step === 2 && dep && <SeatStep catalog={catalog} dep={dep} draft={draft} setDraft={setDraft} />}
@@ -487,7 +490,22 @@ export default function App() {
       </main>
 
       {step > 0 && step < 4 && (trip && (departures.length > 0 || step > 1)) && (
-        <BottomBar total={dep ? total : null} label="Далі" disabled={!canNext} hint={canNext ? undefined : nextHint} onClick={() => go(step + 1)} />
+        <BottomBar total={dep ? total : null} label={step === 1 ? 'Забронювати' : 'Далі'} disabled={!canNext} hint={canNext ? undefined : nextHint} onClick={() => {
+          // з картки поїздки спершу показуємо дату й кількість людей, а не перестрибуємо їх
+          const el = step === 1 ? document.getElementById('dates') : null;
+          if (el && el.getBoundingClientRect().top > window.innerHeight * 0.6) return el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          go(step + 1);
+        }} />
+      )}
+      {step === 1 && trip && departures.length === 0 && (
+        <BottomBar
+          total={trip.price}
+          totalLabel="з людини"
+          label={waitlisted[trip.id] ? '✓ Напишемо вам першими' : 'Хочу поїхати'}
+          disabled={Boolean(waitlisted[trip.id])}
+          onClick={wantTrip}
+          hint={waitlisted[trip.id] ? undefined : 'Дат ще немає. Натисніть, і ми напишемо вам, щойно зберемо групу'}
+        />
       )}
       {step === 4 && (
         <BottomBar
