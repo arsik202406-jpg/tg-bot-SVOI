@@ -131,8 +131,66 @@ body {
   }
 }
 
+/* Повільний «наїзд» на головне фото поїздки */
+.ken-burns img:first-child {
+  animation: kenBurns 9s ease-out both;
+}
+@keyframes kenBurns {
+  from { transform: scale(1.12); }
+  to { transform: none; }
+}
+/* Фото в каруселі м'яко проявляється */
+.zoom-in {
+  animation: zoomIn 0.7s ease-out both;
+}
+@keyframes zoomIn {
+  from { transform: scale(1.08); opacity: 0.4; }
+  to { transform: none; opacity: 1; }
+}
+/* Назва на фото піднімається */
+.rise {
+  animation: rise 0.5s 0.12s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+/* Нижня панель з кнопкою виїжджає знизу */
+.slide-up {
+  animation: slideUp 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes slideUp {
+  from { transform: translateY(100%); }
+  to { transform: none; }
+}
+/* Відблиск на головній кнопці раз на кілька секунд */
+.sheen {
+  position: relative;
+  overflow: hidden;
+}
+.sheen:not(:disabled)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 40%, rgb(255 255 255 / 0.28) 50%, transparent 60%);
+  transform: translateX(-100%);
+  animation: sheen 4.5s 1.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes sheen {
+  0%, 70% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+/* Крапка «лишилось мало місць» */
+.pulse-dot {
+  animation: pulseDot 1.4s ease-in-out infinite;
+}
+@keyframes pulseDot {
+  50% { opacity: 0.25; transform: scale(0.7); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .fade-in {
+  .fade-in, .zoom-in, .rise, .slide-up, .pulse-dot, .ken-burns img:first-child, .sheen::after {
     animation: none;
   }
 }
