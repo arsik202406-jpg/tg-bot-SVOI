@@ -12,10 +12,38 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script type="module" crossorigin src="./assets/index-CNWc0AoD.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-B35lwY-l.css">
+    <style>
+      /* Заставка: логотип-дорога малюється, сонце сходить. Прибирає її src/splash.ts */
+      #splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(120% 70% at 50% 42%, #d5683f, #c2512b 55%, #a94220); transition: opacity 0.45s ease, transform 0.45s ease; }
+      #splash.out { opacity: 0; transform: scale(1.06); pointer-events: none; }
+      #splash svg { width: min(74vw, 330px); overflow: visible; }
+      #splash .road { fill: none; stroke: #fff; stroke-width: 38; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: spDraw 1.15s cubic-bezier(0.55, 0.1, 0.3, 1) 0.1s forwards; }
+      #splash .dash { fill: none; stroke: #e2a48c; stroke-width: 3; stroke-dasharray: 18 11; opacity: 0; animation: spIn 0.35s 1.05s forwards; }
+      #splash .sun { transform: translateY(225px); animation: spSun 0.85s cubic-bezier(0.2, 0.8, 0.3, 1) 0.75s forwards; }
+      #splash .flag { opacity: 0; animation: spIn 0.25s 1.15s forwards; }
+      #splash p { margin: 22px 0 0; color: #fff; font: 700 17px Manrope, system-ui, sans-serif; opacity: 0; animation: spIn 0.45s 1.1s forwards; }
+      #splash i { display: block; width: 96px; height: 3px; margin-top: 26px; border-radius: 3px; background: linear-gradient(90deg, transparent, #fff, transparent) no-repeat; background-size: 50% 100%; opacity: 0; animation: spIn 0.3s 2.2s forwards, spWait 1.2s 2.2s linear infinite; }
+      @keyframes spDraw { to { stroke-dashoffset: 0; } }
+      @keyframes spIn { to { opacity: 1; } }
+      @keyframes spSun { to { transform: none; } }
+      @keyframes spWait { from { background-position: -100% 0; } to { background-position: 200% 0; } }
+      @media (prefers-reduced-motion: reduce) { #splash * { animation-duration: 0.01s !important; animation-delay: 0s !important; } }
+    </style>
+    <script type="module" crossorigin src="./assets/index-BIzPV91K.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DT7TyzfM.css">
   </head>
   <body>
     <div id="root"></div>
+    <div id="splash" aria-label="SVOI Travel">
+      <svg viewBox="325 150 630 275" aria-hidden="true">
+        <defs><clipPath id="spc"><path d="M660 120 H920 V338 H660Z M660 348 H920 V366 H660Z M660 377 H920 V393 H660Z M660 407 H920 V430 H660Z" /></clipPath></defs>
+        <g clip-path="url(#spc)"><circle class="sun" cx="788" cy="317" r="105.5" fill="#fff" /></g>
+        <path class="road" pathLength="1" d="M347 398 H434 A43.5 43.5 0 0 0 434 311 H384 A37 37 0 0 1 384 237 H525 Q543 237 549 253 L600 394 Q606 410 612 394 L655 272 A140.5 140.5 0 0 1 928 317 V417" />
+        <path class="dash" d="M347 398 H434 A43.5 43.5 0 0 0 434 311 H384 A37 37 0 0 1 384 237 H525 Q543 237 549 253 L600 394 Q606 410 612 394 L655 272 A140.5 140.5 0 0 1 928 317 V417" />
+        <path class="flag" d="M907 192 H947 Q950 192 950 195 V255 Q947 259 944 254 Q930 222 905 197 Q904 192 907 192Z" fill="#fff" />
+      </svg>
+      <p>Поїздки по Європі зі своїми</p>
+      <i></i>
+    </div>
   </body>
 </html>
