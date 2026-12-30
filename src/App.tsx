@@ -5,7 +5,7 @@ import Admin from './components/Admin';
 import Games from './components/Games';
 import type { RefInfo } from './api';
 import { PickupStep, ReviewStep, SeatStep, TripList, TripStep } from './components/steps';
-import { BottomBar, Header, Sheet, Stepper } from './components/ui';
+import { BottomBar, Header, Sheet, Stepper, Confetti } from './components/ui';
 import { closeApp, cloudGet, cloudSet, haptic, inTelegram, onBackButton, openLink, setChrome, tg, userName } from './tg';
 import type { Catalog, Draft, MyBooking } from './types';
 
@@ -376,8 +376,9 @@ export default function App() {
     return (
       <div className="mx-auto max-w-xl">
         {header}
+        <Confetti />
         <div className="px-5 pt-8 text-center fade-in">
-          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-accent text-accent-ink">
+          <div className="pop mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-accent text-accent-ink">
             <CalendarCheck size={40} />
           </div>
           <h1 className="mt-5 text-2xl font-extrabold">Заявку прийнято!</h1>

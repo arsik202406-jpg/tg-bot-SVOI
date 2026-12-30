@@ -133,3 +133,28 @@ export function Choice({ active, onClick, children, disabled }: { active: boolea
     </button>
   );
 }
+
+const CONFETTI_COLORS = ['#b84a26', '#f2c066', '#2f7d5b', '#3b6fd4', '#e9a48c'];
+
+/** Конфеті після успішної броні: один раз, без бібліотек. */
+export function Confetti() {
+  return (
+    <div className="confetti pointer-events-none fixed inset-0 z-40 overflow-hidden" aria-hidden>
+      {Array.from({ length: 36 }, (_, i) => (
+        <i
+          key={i}
+          style={{
+            left: `${(i * 37) % 100}%`,
+            background: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+            animationDelay: `${(i % 9) * 0.07}s`,
+            animationDuration: `${2.2 + (i % 5) * 0.35}s`,
+            width: 6 + (i % 3) * 3,
+            height: 10 + (i % 4) * 3,
+            ['--drift' as string]: `${((i * 53) % 120) - 60}px`,
+            ['--spin' as string]: `${360 + (i % 4) * 240}deg`,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
