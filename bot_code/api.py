@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from . import catalog as cat
 from .config import settings
-from .db import DailyAnswer, Departure, GameScore, Media, PromoCode, Session, TripPhoto, WaitlistEntry, get_customer, media_list, trip_photos
+from .db import DailyAnswer, Departure, GameScore, Media, PromoCode, Session, TripPhoto, WaitlistEntry, get_customer, trip_photos, van_media
 from .services import (clean_postcode, BookingError, booking_client_text, create_booking, departure_public, notify_admins,
                        notify_new_booking, upcoming_departures, user_bookings)
 
@@ -81,7 +81,7 @@ async def get_catalog(request: web.Request) -> web.Response:
         deps = await upcoming_departures(s)
         dep_data = [departure_public(d) for d in deps]
         photos = await trip_photos(s)
-        van = await media_list(s, "van")
+        van = await van_media(s)
     data = cat.public_catalog()
     base = settings.public_url or str(request.url.origin())
     data["van_photos"] = list(cat.VAN_PHOTOS) + [f"{base}/api/media/{m.id}" for m in van if m.kind == "photo"]

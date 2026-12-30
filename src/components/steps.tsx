@@ -1,6 +1,6 @@
 import { ArrowRight, Baby, Bell, Bus, CalendarPlus, Hand, Info, Check, ChevronDown, Clock, MapPin, Minus, Phone, Plus, Share2, Star, Users } from 'lucide-react';
 import { checkPromo, childMaxAge, childPrice, postcodeOk, sendDateRequest, type PromoResult } from '../api';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Catalog, Departure, Draft, Trip } from '../types';
 import { haptic, openLink, requestPhone, tg } from '../tg';
 import VanMap from './VanMap';
@@ -31,10 +31,24 @@ function TripGallery({ trip, className }: { trip: Trip; className?: string }) {
   const [index, setIndex] = useState(0);
   const all = [trip.image, ...(trip.gallery ?? [])].filter((s): s is string => !!s && !broken.has(s));
   const photos = [...new Set(all)];
+  const box = useRef<HTMLDivElement>(null);
+  const [auto, setAuto] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const count = photos.length;
+  // фото гортаються самі, доки людина не торкнеться
+  useEffect(() => {
+    if (!auto || count < 2) return;
+    const t = setTimeout(() => {
+      const el = box.current;
+      if (el) el.scrollTo({ left: ((index + 1) % count) * el.clientWidth, behavior: 'smooth' });
+    }, 4200);
+    return () => clearTimeout(t);
+  }, [auto, index, count]);
   if (photos.length === 0) return <Placeholder trip={trip} className={className} hero />;
   return (
     <div className={`relative ${className ?? ''}`}>
       <div
+        ref={box}
+        onPointerDown={() => setAuto(false)}
         className="no-scrollbar flex h-full w-full snap-x snap-mandatory overflow-x-auto"
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -42,16 +56,17 @@ function TripGallery({ trip, className }: { trip: Trip; className?: string }) {
         }}
       >
         {photos.map((src, i) => (
-          <img
-            key={src}
-            src={src}
-            alt=""
-            loading={i === 0 ? 'eager' : 'lazy'}
-            decoding="async"
-            draggable={false}
-            onError={() => setBroken((b) => new Set(b).add(src))}
-            className="h-full w-full shrink-0 snap-center object-cover"
-          />
+          <div key={src} className="h-full w-full shrink-0 snap-center overflow-hidden">
+            <img
+              src={src}
+              alt=""
+              loading={i <= index + 1 ? 'eager' : 'lazy'}
+              decoding="async"
+              draggable={false}
+              onError={() => setBroken((b) => new Set(b).add(src))}
+              className={`h-full w-full object-cover ${i === index ? 'on' : ''}`}
+            />
+          </div>
         ))}
       </div>
       {photos.length > 1 && (
