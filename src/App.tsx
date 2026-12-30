@@ -1,6 +1,7 @@
 import { CalendarCheck, MessageCircle, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type PromoResult, adminOverview, cancelBooking, childPrice, createBooking, DEMO, joinWaitlist, loadCatalog, loadMe, loadPrivacy, postcodeOk, updateAddress } from './api';
+import { hideSplash } from './splash';
 import Faq from './components/Faq';
 import Admin from './components/Admin';
 import Games from './components/Games';
@@ -27,6 +28,9 @@ export default function App() {
   const [theme, setTheme] = useState(initialTheme);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loadError, setLoadError] = useState('');
+  useEffect(() => {
+    if (catalog || loadError) hideSplash();
+  }, [catalog, loadError]);
   const [step, setStep] = useState(0);
   const [draft, setDraftState] = useState<Draft>({ ...EMPTY, name: userName() });
   const [myBookings, setMyBookings] = useState<MyBooking[]>([]);
