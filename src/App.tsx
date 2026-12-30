@@ -1,6 +1,7 @@
 import { CalendarCheck, MessageCircle, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type PromoResult, adminOverview, cancelBooking, childPrice, createBooking, DEMO, joinWaitlist, loadCatalog, loadMe, loadPrivacy, postcodeOk, updateAddress } from './api';
+import Faq from './components/Faq';
 import Admin from './components/Admin';
 import Games from './components/Games';
 import type { RefInfo } from './api';
@@ -394,6 +395,24 @@ export default function App() {
             <br />
             🚐 Напередодні ввечері напишемо точний час, коли під’їдемо.
           </div>
+          {catalog.bot_username && (
+            <button
+              type="button"
+              className="mt-4 flex w-full items-center gap-3 rounded-2xl bg-accent-soft p-4 text-left active:scale-[0.99]"
+              onClick={() => {
+                haptic();
+                const link = `https://t.me/${catalog.bot_username}?start=dep_${dep.id}`;
+                openLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(`Я їду: ${trip.flag} ${trip.short_title}, ${dep.label}. Поїхали разом?`)}`);
+              }}
+            >
+              <span className="text-2xl">🙌</span>
+              <span className="flex-1">
+                <span className="t-body block">Покликати друга на цю дату</span>
+                <span className="t-cap block text-muted">Він одразу відкриє саме вашу поїздку</span>
+              </span>
+              <span className="text-lg font-extrabold text-accent">→</span>
+            </button>
+          )}
           <button type="button" className="btn-primary mt-6 w-full" onClick={() => (inTelegram ? closeApp() : (setDone(null), setDraftState({ ...EMPTY, name: userName() }), setStep(0)))}>
             {inTelegram ? 'Повернутись у чат' : 'На головну'}
           </button>
@@ -455,6 +474,7 @@ export default function App() {
                 </button>
               }
             />
+            <Faq minPax={catalog.min_pax ?? 5} manager={manager} />
           </>
         )}
         {step === 1 && trip && (
