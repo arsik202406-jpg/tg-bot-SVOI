@@ -1,9 +1,10 @@
-import { CalendarCheck, MessageCircle, RefreshCw } from 'lucide-react';
+import { CalendarCheck, MessageCircle, RefreshCw, Home, Users, Wallet } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type PromoResult, adminOverview, cancelBooking, childPrice, createBooking, DEMO, joinWaitlist, loadCatalog, loadMe, loadPrivacy, postcodeOk, updateAddress } from './api';
 import Admin from './components/Admin';
 import Games from './components/Games';
 import type { RefInfo } from './api';
+import RoadScene from './components/RoadScene';
 import { PickupStep, ReviewStep, SeatStep, TripList, TripStep } from './components/steps';
 import { BottomBar, Header, Sheet, Stepper, Confetti } from './components/ui';
 import { closeApp, cloudGet, cloudSet, haptic, inTelegram, onBackButton, openLink, setChrome, tg, userName } from './tg';
@@ -419,10 +420,11 @@ export default function App() {
       <main key={step} className="px-5 fade-in">
         {step === 0 && (
           <>
-            <div className="mb-4 flex flex-wrap gap-1.5 text-[13px] font-bold">
-              <span className="rounded-full bg-surface px-3 py-1.5 shadow-sm">👥 до 8 людей</span>
-              <span className="rounded-full bg-surface px-3 py-1.5 shadow-sm">🏠 забираємо від дому</span>
-              <span className="rounded-full bg-surface px-3 py-1.5 shadow-sm">💶 оплата при посадці</span>
+            <RoadScene />
+            <div className="mb-4 flex justify-between gap-2 px-1 text-[13px] font-bold whitespace-nowrap">
+              <span className="flex items-center gap-1"><Users size={15} className="text-accent" /> до 8 людей</span>
+              <span className="flex items-center gap-1"><Home size={15} className="text-accent" /> від дому</span>
+              <span className="flex items-center gap-1"><Wallet size={15} className="text-accent" /> оплата при посадці</span>
             </div>
             <TripList
               catalog={catalog}

@@ -34,6 +34,18 @@
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.25);
 }
 
+/* Кольори сцени з бусом: вдень тепле небо, у темній темі — ніч із вогнями */
+:root {
+  --sc-sky1: #f9c79b; --sc-sky2: #fdeed6; --sc-sun: #f08a4b; --sc-far: #dfae93; --sc-snow: #fff6ea;
+  --sc-hill: #8fa77f; --sc-tree: #55775f; --sc-iron: #9a5636; --sc-b1: #c9693f; --sc-b2: #f7e6cc; --sc-b3: #d99a4e;
+  --sc-roof: #7a3a22; --sc-win: #6b4a3a; --sc-road: #4b504d; --sc-beam: transparent;
+}
+[data-theme="dark"] {
+  --sc-sky1: #131c33; --sc-sky2: #3a3350; --sc-sun: #f4e7c4; --sc-far: #29304a; --sc-snow: #6c7391;
+  --sc-hill: #1f2f2c; --sc-tree: #1a2a27; --sc-iron: #e0a04f; --sc-b1: #5a3528; --sc-b2: #57505a; --sc-b3: #5e4630;
+  --sc-roof: #2a1f22; --sc-win: #ffd27a; --sc-road: #24262a; --sc-beam: rgb(255 233 168 / 0.55);
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -131,9 +143,9 @@ body {
   }
 }
 
-/* Повільний «наїзд» на головне фото поїздки */
-.ken-burns img:first-child {
-  animation: kenBurns 9s ease-out both;
+/* Повільний «наїзд» на фото, яке зараз на екрані */
+.ken-burns img.on {
+  animation: kenBurns 7s ease-out both;
 }
 @keyframes kenBurns {
   from { transform: scale(1.12); }
@@ -189,6 +201,33 @@ body {
   50% { opacity: 0.25; transform: scale(0.7); }
 }
 
+/* ---------- Сцена: бус їде Європою ---------- */
+.scene { background: linear-gradient(var(--sc-sky1), var(--sc-sky2) 75%); }
+.sc-far { fill: var(--sc-far); } .sc-snow { fill: var(--sc-snow); } .sc-hill { fill: var(--sc-hill); }
+.sc-tree { fill: var(--sc-tree); } .sc-trunk { fill: var(--sc-roof); } .sc-iron { fill: var(--sc-iron); }
+.sc-b1 { fill: var(--sc-b1); } .sc-b2 { fill: var(--sc-b2); } .sc-b3 { fill: var(--sc-b3); }
+.sc-roof { fill: var(--sc-roof); } .sc-win { fill: var(--sc-win); } .sc-sail { fill: var(--sc-b2); opacity: 0.9; }
+.sc-beam { fill: var(--sc-beam); }
+.sc-sun { position: absolute; top: 16px; right: 44px; width: 38px; height: 38px; border-radius: 50%; background: var(--sc-sun); }
+.sc-layer { position: absolute; left: 0; bottom: 0; max-width: none; will-change: transform; }
+.sc-l1 { animation: scMove 90s linear infinite; }
+.sc-l2 { animation: scMove 32s linear infinite; }
+@keyframes scMove { to { transform: translate3d(-800px, 0, 0); } }
+.sc-road { position: absolute; inset: auto 0 0; height: 25px; background: var(--sc-road); overflow: hidden; }
+.sc-road span {
+  position: absolute; top: 14px; left: 0; width: calc(100% + 40px); height: 2.5px;
+  background: repeating-linear-gradient(90deg, #f3efe7 0 20px, transparent 20px 40px); opacity: 0.8;
+  animation: scRoad 0.42s linear infinite;
+}
+@keyframes scRoad { to { transform: translate3d(-40px, 0, 0); } }
+.sc-van { position: absolute; left: 50%; bottom: 6px; margin-left: -76px; animation: scEnter 1.5s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+@keyframes scEnter { from { transform: translate3d(-280px, 0, 0); } to { transform: none; } }
+.sc-body { animation: scBob 0.55s ease-in-out infinite alternate; }
+@keyframes scBob { to { transform: translateY(0.9px); } }
+.sc-wheel { animation: scSpin 0.5s linear infinite; }
+.sc-sails { animation: scSpin 9s linear infinite; }
+@keyframes scSpin { to { transform: rotate(360deg); } }
+
 /* Конфеті після броні */
 .confetti i {
   position: absolute;
@@ -224,7 +263,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .confetti { display: none; }
   .pop, .seat-pop, .seat-mine { animation: none; }
-  .fade-in, .zoom-in, .rise, .slide-up, .pulse-dot, .ken-burns img:first-child, .sheen::after {
+  .fade-in, .zoom-in, .rise, .slide-up, .pulse-dot, .ken-burns img.on, .scene *, .sheen::after {
     animation: none;
   }
 }

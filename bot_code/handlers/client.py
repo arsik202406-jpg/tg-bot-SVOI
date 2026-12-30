@@ -18,7 +18,7 @@ from .. import catalog as cat
 from .. import keyboards as kb
 from ..config import settings
 from ..db import touch_user
-from ..db import (Booking, DateRequest, Departure, Session, SupportThread, WaitlistEntry, get_customer, media_list,
+from ..db import (Booking, DateRequest, Departure, Session, SupportThread, WaitlistEntry, get_customer, media_list, van_media,
                   taken_seats, trip_photo)
 from ..services import (clean_postcode, full_address, load_booking, BookingError, booking_admin_text, booking_client_text, cancel_booking, create_booking,
                         free_count, notify_admins, notify_new_booking, parse_ages, payment_note, price_for, upcoming_departures,
@@ -70,9 +70,9 @@ HOW_IT_WORKS = (
 )
 
 
-def how_kb():
+def how_kb(van: bool = False):
     return kb.InlineKeyboardMarkup(inline_keyboard=[
-        [kb.IB(text=kb.BTN_VAN, callback_data="van_photos"), kb.IB(text="⭐ Відгуки", callback_data="reviews")],
+        [*([kb.IB(text=kb.BTN_VAN, callback_data="van_photos")] if van else []), kb.IB(text="⭐ Відгуки", callback_data="reviews")],
         [kb.IB(text="🤝 Приведи друга — −10%", callback_data="invite")],
         [kb.IB(text="🔒 Політика конфіденційності", callback_data="privacy")],
         [kb.IB(text="🗺 Поїздки та дати", callback_data=kb.StepCb(action="to_trips").pack())],
@@ -166,7 +166,9 @@ async def games(message: Message, state: FSMContext):
 
 @router.message(F.text == kb.BTN_HOW)
 async def how_it_works(message: Message):
-    await message.answer(HOW_IT_WORKS, reply_markup=how_kb())
+    async with Session() as s:
+        van = bool(await van_media(s))
+    await message.answer(HOW_IT_WORKS, reply_markup=how_kb(van))
 
 
 @router.callback_query(F.data == "van_photos")
@@ -174,7 +176,7 @@ async def cb_van_photos(callback: CallbackQuery):
     from aiogram.types import InputMediaPhoto, InputMediaVideo
     await callback.answer()
     async with Session() as s:
-        items = await media_list(s, "van")
+        items = await van_media(s)
     static = [rel for rel in cat.VAN_PHOTOS if (cat.PUBLIC_DIR / rel).exists()]
     album = [InputMediaPhoto(media=cat.photo_input(rel)) for rel in static]
     album += [(InputMediaVideo if m.kind == "video" else InputMediaPhoto)(media=m.file_id) for m in items]

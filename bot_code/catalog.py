@@ -28,8 +28,9 @@ def remember_photo(rel: str | None, message) -> None:
     if rel and message is not None and getattr(message, "photo", None):
         _file_ids[rel] = message.photo[-1].file_id
 
-# Реальні фото нашого бусу (номер заблюрено) — у боті й застосунку
-VAN_PHOTOS = ["van/1.jpg", "van/2.jpg"]
+# Старі фото бусу приховано (неякісні). Показуються лише фото, які адмін завантажив після цієї дати.
+VAN_PHOTOS: list[str] = []
+VAN_FRESH_FROM = "2026-12-30T10:00"
 
 CAPACITY = 8
 

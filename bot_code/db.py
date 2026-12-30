@@ -426,6 +426,12 @@ async def media_list(session: AsyncSession, key: str) -> list[Media]:
     return list(await session.scalars(select(Media).where(Media.key == key).order_by(Media.id)))
 
 
+async def van_media(session: AsyncSession) -> list[Media]:
+    """Альбом мінівена без старих неякісних фото."""
+    from .catalog import VAN_FRESH_FROM
+    return [m for m in await media_list(session, "van") if m.created_at.isoformat()[:16] >= VAN_FRESH_FROM]
+
+
 async def job_done(session: AsyncSession, key: str) -> bool:
     """Позначити завдання виконаним. False — якщо вже було виконано раніше."""
     if await session.get(JobLog, key):
