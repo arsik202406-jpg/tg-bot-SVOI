@@ -3,17 +3,19 @@ import type { ReactNode } from 'react';
 
 export const STEP_LABELS = ['Поїздка', 'Дата', 'Місця', 'Адреса', 'Перевірка'];
 
-export function Header({ theme, onTheme, onMy, myCount, onAdmin, adminCount }: { theme: string; onTheme: () => void; onMy: () => void; myCount: number; onAdmin?: () => void; adminCount?: number }) {
+export function Header({ over, theme, onTheme, onMy, myCount, onAdmin, adminCount }: { over?: boolean; theme: string; onTheme: () => void; onMy: () => void; myCount: number; onAdmin?: () => void; adminCount?: number }) {
+  // over — шапка лежить поверх фото: світлий логотип і скляні кнопки
+  const btn = over ? 'glass-chip' : 'bg-surface shadow-sm';
   return (
-    <header className="flex items-center justify-between px-5 pt-4 pb-2">
+    <header className={`flex items-center justify-between px-5 pt-4 pb-2 ${over ? 'absolute inset-x-0 top-0 z-20 mx-auto max-w-xl text-white' : ''}`}>
       <div className="leading-tight">
         <img
-          src={theme === 'dark' ? './brand/logo-on-dark.png' : './brand/logo-on-light.png'}
+          src={over || theme === 'dark' ? './brand/logo-on-dark.png' : './brand/logo-on-light.png'}
           alt="SVOI Travel"
           className="h-9 w-auto select-none"
           draggable={false}
         />
-        <div className="mt-1 text-[13px] font-semibold text-muted">Поїздки по Європі зі своїми</div>
+        <div className={`mt-1 text-[13px] font-semibold ${over ? 'text-white/85' : 'text-muted'}`}>Поїздки по Європі зі своїми</div>
       </div>
       <div className="flex items-center gap-2">
         {onAdmin && (
@@ -27,7 +29,7 @@ export function Header({ theme, onTheme, onMy, myCount, onAdmin, adminCount }: {
         <button
           type="button"
           onClick={onMy}
-          className="relative flex h-11 items-center gap-1.5 rounded-full bg-surface px-3.5 text-sm font-bold shadow-sm"
+          className={`relative flex h-11 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold ${btn}`}
           aria-label="Мої бронювання"
         >
           <Ticket size={18} />
@@ -41,7 +43,7 @@ export function Header({ theme, onTheme, onMy, myCount, onAdmin, adminCount }: {
         <button
           type="button"
           onClick={onTheme}
-          className="flex h-11 w-11 items-center justify-center rounded-full bg-surface shadow-sm"
+          className={`flex h-11 w-11 items-center justify-center rounded-full ${btn}`}
           aria-label={theme === 'dark' ? 'Світла тема' : 'Темна тема'}
         >
           {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}

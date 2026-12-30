@@ -1,10 +1,9 @@
-import { CalendarCheck, MessageCircle, RefreshCw, Home, Users, Wallet } from 'lucide-react';
+import { CalendarCheck, MessageCircle, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type PromoResult, adminOverview, cancelBooking, childPrice, createBooking, DEMO, joinWaitlist, loadCatalog, loadMe, loadPrivacy, postcodeOk, updateAddress } from './api';
 import Admin from './components/Admin';
 import Games from './components/Games';
 import type { RefInfo } from './api';
-import RoadScene from './components/RoadScene';
 import { PickupStep, ReviewStep, SeatStep, TripList, TripStep } from './components/steps';
 import { BottomBar, Header, Sheet, Stepper, Confetti } from './components/ui';
 import { closeApp, cloudGet, cloudSet, haptic, inTelegram, onBackButton, openLink, setChrome, tg, userName } from './tg';
@@ -261,7 +260,7 @@ export default function App() {
 
   const manager = `https://t.me/${catalog.manager}`;
   const header = (
-    <Header theme={theme} onTheme={toggleTheme} onMy={() => setShowMy(true)} myCount={myBookings.length} onAdmin={isAdmin ? () => setAdminOpen(true) : undefined} adminCount={adminCount} />
+    <Header over={step < 2 && !done} theme={theme} onTheme={toggleTheme} onMy={() => setShowMy(true)} myCount={myBookings.length} onAdmin={isAdmin ? () => setAdminOpen(true) : undefined} adminCount={adminCount} />
   );
   const adminScreen = isAdmin && adminOpen && (
     <Admin
@@ -410,7 +409,7 @@ export default function App() {
   return (
     <div className="mx-auto max-w-xl pb-40">
       {header}
-      {DEMO && (
+      {DEMO && step > 1 && (
         <div className="mx-5 mb-3 rounded-xl bg-surface-2 px-4 py-2.5 text-[13px] font-semibold text-muted">
           Демо-режим: це попередній перегляд, бронювання не надсилаються.
         </div>
@@ -420,12 +419,6 @@ export default function App() {
       <main key={step} className="px-5 fade-in">
         {step === 0 && (
           <>
-            <RoadScene />
-            <div className="mb-4 flex justify-between gap-2 px-1 text-[13px] font-bold whitespace-nowrap">
-              <span className="flex items-center gap-1"><Users size={15} className="text-accent" /> до 8 людей</span>
-              <span className="flex items-center gap-1"><Home size={15} className="text-accent" /> від дому</span>
-              <span className="flex items-center gap-1"><Wallet size={15} className="text-accent" /> оплата при посадці</span>
-            </div>
             <TripList
               catalog={catalog}
               onPick={(t, dep) => {

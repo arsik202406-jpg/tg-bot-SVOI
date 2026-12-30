@@ -1,8 +1,10 @@
-import { ArrowRight, Baby, Bell, Bus, CalendarPlus, Hand, Info, Check, ChevronDown, Clock, MapPin, Minus, Phone, Plus, Share2, Star, Users } from 'lucide-react';
+import { ArrowRight, Baby, Bell, Bus, CalendarPlus, Hand, Info, Check, ChevronDown, Clock, MapPin, Minus, Phone, Plus, Share2, Star, Users, Home, Wallet } from 'lucide-react';
 import { checkPromo, childMaxAge, childPrice, postcodeOk, sendDateRequest, type PromoResult } from '../api';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Catalog, Departure, Draft, Trip } from '../types';
 import { haptic, openLink, requestPhone, tg } from '../tg';
+import Hero from './Hero';
+import RoadScene from './RoadScene';
 import VanMap from './VanMap';
 import { Choice } from './ui';
 
@@ -26,7 +28,7 @@ function TripImage({ trip, className }: { trip: Trip; className?: string }) {
 }
 
 // Гортання фото локацій пальцем, з крапками-індикаторами
-function TripGallery({ trip, className }: { trip: Trip; className?: string }) {
+function TripGallery({ trip, className, quiet }: { trip: Trip; className?: string; quiet?: boolean }) {
   const [broken, setBroken] = useState<Set<string>>(new Set());
   const [index, setIndex] = useState(0);
   const all = [trip.image, ...(trip.gallery ?? [])].filter((s): s is string => !!s && !broken.has(s));
@@ -69,8 +71,8 @@ function TripGallery({ trip, className }: { trip: Trip; className?: string }) {
           </div>
         ))}
       </div>
-      {photos.length > 1 && (
-        <div className="pointer-events-none absolute top-3 right-0 left-0 flex justify-center gap-1.5">
+      {photos.length > 1 && !quiet && (
+        <div className="pointer-events-none absolute right-0 bottom-[60px] left-0 z-10 flex justify-center gap-1.5">
           {photos.map((src, i) => (
             <span key={src} className={`h-1.5 rounded-full bg-white shadow transition-all ${i === index ? 'w-5 opacity-100' : 'w-1.5 opacity-60'}`} />
           ))}
@@ -117,50 +119,81 @@ export function TripList({ catalog, onPick, middle, friend }: { catalog: Catalog
       return da.localeCompare(db);
     });
 
+  const main = upcoming[0];
+  const lead = main ? byId.get(main.trip_id)! : list[0];
+  const when = (d: Departure) => {
+    const days = Math.round((new Date(d.date + 'T12:00:00').getTime() - new Date(new Date().toDateString()).getTime() - 12 * 3600e3) / 864e5);
+    return days <= 0 ? 'сьогодні' : days === 1 ? 'завтра' : days <= 21 ? `через ${days} ${days < 5 || days === 21 ? (days === 21 ? 'день' : 'дні') : 'днів'}` : '';
+  };
+
   return (
     <div>
-      {upcoming.length > 0 && (
+      <Hero
+        key={lead.id}
+        glow={lead.thumb || lead.image}
+        media={<TripGallery trip={lead} className="ken-burns h-full w-full" quiet />}
+        title={
+          <>
+            <div className="t-cap mb-1.5 flex items-center gap-1.5 opacity-95">
+              {main ? <><Clock size={14} /> Найближчий виїзд{when(main) && ` · ${when(main)}`}</> : <>{lead.flag} {lead.country}</>}
+            </div>
+            <h1 className="t-display">{lead.short_title}</h1>
+          </>
+        }
+        panel={
+          <>
+            <div className="flex items-end justify-between gap-3">
+              <div>
+                <div className="t-title">{main ? main.label : lead.duration}</div>
+                <div className="t-cap mt-1 text-muted">{main ? main.free_label ?? `вільно ${main.free} з 8` : 'збираємо групу'}</div>
+              </div>
+              <div className="text-right">
+                <div className="t-title text-accent">{lead.price} €</div>
+                <div className="t-cap mt-1 text-muted">з людини</div>
+              </div>
+            </div>
+            <button type="button" onClick={() => onPick(lead, main)} className="btn-primary sheen mt-3.5 flex w-full items-center justify-center gap-2">
+              {main ? 'Забронювати' : 'Хочу поїхати'} <ArrowRight size={19} />
+            </button>
+          </>
+        }
+      />
+      <div className="t-cap mt-5 flex justify-between gap-2 px-1 whitespace-nowrap">
+        <span className="flex items-center gap-1"><Users size={15} className="text-accent" /> до 8 людей</span>
+        <span className="flex items-center gap-1"><Home size={15} className="text-accent" /> від дому</span>
+        <span className="flex items-center gap-1"><Wallet size={15} className="text-accent" /> оплата при посадці</span>
+      </div>
+      {upcoming.length > 1 && (
         <>
-          <h2 className="mb-2 px-1 text-sm font-extrabold tracking-wide text-muted uppercase">Найближчі виїзди</h2>
-          <div className="-mx-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 pb-2 [scrollbar-width:none]">
-            {upcoming.map((d, i) => {
+          <h2 className="t-title mt-7 mb-3 px-1">Найближчі виїзди</h2>
+          <div className="-mx-5 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 pb-5 [scrollbar-width:none]">
+            {upcoming.slice(1).map((d, i) => {
               const t = byId.get(d.trip_id)!;
               const dt = new Date(d.date + 'T12:00:00');
               const few = d.free_label ? false : d.free <= 3;
-              const days = Math.round((dt.getTime() - new Date(new Date().toDateString()).getTime() - 12 * 3600e3) / 864e5);
-              const soon = i === 0 && days >= 0 && days <= 21 ? (days === 0 ? 'сьогодні' : days === 1 ? 'завтра' : `через ${days} ${days < 5 ? 'дні' : 'днів'}`) : null;
               return (
                 <button
                   key={d.id}
                   type="button"
                   onClick={() => onPick(t, d)}
-                  className="card fade-in w-[68%] max-w-[260px] shrink-0 snap-start overflow-hidden text-left transition-transform active:scale-[0.98]"
+                  className="fade-in relative aspect-[4/5] w-[70%] max-w-[270px] shrink-0 snap-start overflow-hidden rounded-[26px] text-left shadow-[var(--glass-shadow)] transition-transform active:scale-[0.98]"
                   style={{ animationDelay: `${Math.min(i, 6) * 40}ms` }}
                 >
-                  <div className="relative aspect-[4/3] overflow-hidden bg-surface-2">
-                    <TripImage trip={t} className="zoom-in h-full w-full" />
-                    <div className="absolute top-2.5 left-2.5 flex flex-col items-center rounded-2xl bg-surface px-3 py-1.5 leading-none text-ink shadow">
-                      <span className="text-[11px] font-bold text-muted uppercase">{WD[dt.getDay()]}</span>
-                      <span className="text-[24px] font-extrabold">{dt.getDate()}</span>
-                      <span className="text-[12px] font-bold text-accent">{MON[dt.getMonth()]}</span>
-                    </div>
-                    {soon && (
-                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[12px] font-extrabold text-white backdrop-blur-sm">
-                        <Clock size={12} /> {soon}
-                      </div>
-                    )}
-                    <div className={`absolute right-2.5 bottom-2.5 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-extrabold shadow ${few ? 'bg-danger text-white' : 'bg-surface text-ink'}`}>
-                      {few && <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-white" />}
-                      {d.free_label ?? (few ? `лишилось ${d.free}` : `вільно ${d.free}`)}
-                    </div>
+                  <TripImage trip={t} className="zoom-in absolute inset-0 h-full w-full" />
+                  <div className="glass-chip absolute top-3 left-3 flex flex-col items-center rounded-2xl px-3 py-2 leading-none">
+                    <span className="text-[13px] font-bold">{WD[dt.getDay()]}</span>
+                    <span className="t-title my-0.5">{dt.getDate()}</span>
+                    <span className="text-[13px] font-bold">{MON[dt.getMonth()]}</span>
                   </div>
-                  <div className="p-3">
-                    <div className="line-clamp-1 text-[16px] font-extrabold">{t.flag} {t.short_title}</div>
+                  <div className={`t-cap absolute top-3 right-3 flex items-center gap-1.5 rounded-full px-3 py-1.5 ${few ? 'bg-danger text-white' : 'glass-chip'}`}>
+                    {few && <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-white" />}
+                    {d.free_label ?? (few ? `лишилось ${d.free}` : `вільно ${d.free}`)}
+                  </div>
+                  <div className="glass !absolute inset-x-2.5 bottom-2.5 !rounded-[18px] p-3 !shadow-none">
+                    <div className="line-clamp-2 text-[16px] leading-tight font-extrabold">{t.short_title}</div>
                     <div className="mt-2 flex items-center justify-between gap-2">
-                      <span className="text-[17px] font-extrabold text-accent">{t.price} €</span>
-                      <span className="flex items-center gap-1 rounded-full bg-accent px-3 py-1.5 text-[13px] font-extrabold text-accent-ink">
-                        Забронювати <ArrowRight size={14} />
-                      </span>
+                      <span className="t-title">{t.price} €</span>
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-ink"><ArrowRight size={18} /></span>
                     </div>
                   </div>
                 </button>
@@ -173,7 +206,8 @@ export function TripList({ catalog, onPick, middle, friend }: { catalog: Catalog
       {middle}
       {friend}
 
-      <h2 className="mt-5 mb-2 px-1 text-sm font-extrabold tracking-wide text-muted uppercase">Усі напрямки</h2>
+      <div className="mt-6"><RoadScene /></div>
+      <h2 className="t-title mt-5 mb-3 px-1">Усі напрямки</h2>
       <div className="-mx-5 mb-3 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
         <button type="button" onClick={() => setCountry(null)} className={`shrink-0 rounded-full px-4 py-2 text-[14px] font-bold ${!country ? 'bg-ink text-bg' : 'bg-surface shadow-sm'}`}>
           Усі
@@ -235,22 +269,29 @@ export function TripStep({ trip, catalog, departures, draft, setDraft, onWaitlis
 
   return (
     <div className="space-y-5">
-      <div className="card overflow-hidden">
-        <div className="relative aspect-[16/10] overflow-hidden">
-          <TripGallery trip={trip} className="ken-burns h-full w-full" />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/90 via-black/55 to-transparent" />
-          <div className="rise pointer-events-none absolute right-4 bottom-4 left-4 text-white [text-shadow:0_1px_6px_rgb(0_0_0/0.7)]">
-            <div className="text-sm font-bold opacity-90">
-              {trip.flag} {trip.country} · {trip.duration}
-            </div>
-            <h2 className="mt-0.5 text-2xl leading-tight font-extrabold">{trip.short_title}</h2>
+      <Hero
+        glow={trip.thumb || trip.image}
+        media={<TripGallery trip={trip} className="ken-burns h-full w-full" />}
+        title={
+          <>
+            <div className="t-cap mb-1.5 opacity-95">{trip.flag} {trip.country}</div>
+            <h1 className={trip.short_title.length > 22 ? 't-display !text-[30px]' : 't-display'}>{trip.short_title}</h1>
+          </>
+        }
+        panel={
+          <div className="grid grid-cols-3 text-center">
+            <div><div className="t-title text-accent">{trip.price} €</div><div className="t-cap mt-0.5 text-muted">з людини</div></div>
+            <div className="border-x border-ink/10"><div className="t-title">{trip.duration}</div><div className="t-cap mt-0.5 text-muted">у дорозі</div></div>
+            <div><div className="t-title">від {minPax}</div><div className="t-cap mt-0.5 text-muted">людей, і їдемо</div></div>
           </div>
-        </div>
+        }
+      />
+      <div className="card overflow-hidden">
         <div className="p-4">
           <ul className="space-y-2">
             {trip.highlights.map((h) => (
-              <li key={h} className="flex gap-2.5 text-[15px] font-semibold">
-                <Check size={18} className="mt-0.5 shrink-0 text-accent" />
+              <li key={h} className="t-body flex gap-2.5">
+                <Check size={20} className="mt-0.5 shrink-0 text-accent" />
                 {h}
               </li>
             ))}
@@ -309,11 +350,6 @@ export function TripStep({ trip, catalog, departures, draft, setDraft, onWaitlis
               </ul>
             </div>
           )}
-          <div className="mt-4 flex items-center justify-between rounded-xl bg-accent-soft px-4 py-3">
-            <span className="text-[15px] font-bold">Ціна з людини</span>
-            <span className="text-xl font-extrabold text-accent">{trip.price} €</span>
-          </div>
-          <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-[13px] font-semibold text-muted"><Bus size={15} className="shrink-0" /> Поїздка відбудеться, коли збереться від {minPax} людей</p>
           {catalog.bot_username && (
             <button
               type="button"
@@ -350,7 +386,7 @@ export function TripStep({ trip, catalog, departures, draft, setDraft, onWaitlis
       )}
 
       <section id="dates" className="scroll-mt-4">
-        <h3 className="mb-3 px-1 text-lg font-extrabold">Оберіть дату</h3>
+        <h3 className="t-title mb-3 px-1">Оберіть дату</h3>
         {departures.length === 0 ? (
           <div className="card p-5 text-center">
             <p className="text-[15px] font-semibold text-muted">Дати на цю поїздку ще не призначені.</p>
@@ -403,7 +439,7 @@ export function TripStep({ trip, catalog, departures, draft, setDraft, onWaitlis
 
       {dep && (
         <section className="fade-in">
-          <h3 className="mb-3 px-1 text-lg font-extrabold">Скільки людей поїде?</h3>
+          <h3 className="t-title mb-3 px-1">Скільки людей поїде?</h3>
           <div className="card flex items-center justify-between p-3">
             <button
               type="button"
@@ -691,7 +727,7 @@ export function PickupStep({ catalog, draft, setDraft }: { catalog: Catalog; dra
   return (
     <div className="space-y-6">
       <section>
-        <h3 className="mb-3 px-1 text-lg font-extrabold">Звідки вас забрати?</h3>
+        <h3 className="t-title mb-3 px-1">Звідки вас забрати?</h3>
         <div className="grid grid-cols-2 gap-2.5">
           {catalog.pickup_cities.map((c) => (
             <Choice key={c.id} active={draft.city === c.id} onClick={() => setDraft({ city: c.id })}>
