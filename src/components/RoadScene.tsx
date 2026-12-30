@@ -1,3 +1,8 @@
+import { Volume2, VolumeX } from 'lucide-react';
+import { useState } from 'react';
+import { isMuted, playSound, setMuted } from '../sound';
+import { haptic } from '../tg';
+
 /** Жива сцена на головній: бус SVOI їде повз місця, куди ми возимо. Лише SVG + CSS, без відео. */
 
 function Far() {
@@ -124,13 +129,39 @@ function Van() {
 }
 
 export default function RoadScene() {
+  const [muted, setM] = useState(isMuted);
+  const [honk, setHonk] = useState(0);
   return (
-    <div className="scene relative mb-2.5 h-[130px] overflow-hidden rounded-[20px]" aria-hidden>
+    <div className="scene relative mb-2.5 h-[130px] overflow-hidden rounded-[20px]">
       <div className="sc-sun" />
       <svg className="sc-layer sc-l1" width="1600" height="130"><Far /><g transform="translate(800)"><Far /></g></svg>
       <svg className="sc-layer sc-l2" width="1600" height="130"><Mid /><g transform="translate(800)"><Mid /></g></svg>
       <div className="sc-road"><span /></div>
       <Van />
+      <button
+        type="button"
+        aria-label="Посигналити"
+        className="absolute bottom-0 left-1/2 z-10 -ml-20 h-[76px] w-[144px]"
+        onClick={() => {
+          haptic('medium');
+          playSound('horn');
+          setHonk((n) => n + 1);
+        }}
+      >
+        {honk > 0 && <span key={honk} className="sc-honk">бі-біп!</span>}
+      </button>
+      <button
+        type="button"
+        aria-label={muted ? 'Увімкнути звук' : 'Вимкнути звук'}
+        className="glass-chip absolute top-2 left-2 z-10 flex h-10 w-10 items-center justify-center rounded-full"
+        onClick={() => {
+          haptic('select');
+          setMuted(!muted);
+          setM(!muted);
+        }}
+      >
+        {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+      </button>
     </div>
   );
 }
