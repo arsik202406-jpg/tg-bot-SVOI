@@ -189,7 +189,41 @@ body {
   50% { opacity: 0.25; transform: scale(0.7); }
 }
 
+/* Конфеті після броні */
+.confetti i {
+  position: absolute;
+  top: -24px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: confetti 2.6s cubic-bezier(0.2, 0.6, 0.4, 1) forwards;
+}
+@keyframes confetti {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0); }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--drift), 105vh, 0) rotate(var(--spin)); }
+}
+/* Значок «готово» вискакує */
+.pop {
+  animation: pop 0.55s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+@keyframes pop {
+  from { transform: scale(0.3); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+/* Місце в бусі: зайняте «сідає», ваше м'яко пульсує */
+.seat-pop {
+  animation: pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+.seat-mine {
+  animation: seatMine 1.6s ease-in-out infinite;
+}
+@keyframes seatMine {
+  50% { transform: scale(0.9); opacity: 0.75; }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .confetti { display: none; }
+  .pop, .seat-pop, .seat-mine { animation: none; }
   .fade-in, .zoom-in, .rise, .slide-up, .pulse-dot, .ken-burns img:first-child, .sheen::after {
     animation: none;
   }

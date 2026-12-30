@@ -1,6 +1,6 @@
 import { ArrowRight, Baby, Bell, Bus, CalendarPlus, Hand, Info, Check, ChevronDown, Clock, MapPin, Minus, Phone, Plus, Share2, Star, Users } from 'lucide-react';
 import { checkPromo, childMaxAge, childPrice, postcodeOk, sendDateRequest, type PromoResult } from '../api';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import type { Catalog, Departure, Draft, Trip } from '../types';
 import { haptic, openLink, requestPhone, tg } from '../tg';
 import VanMap from './VanMap';
@@ -112,6 +112,8 @@ export function TripList({ catalog, onPick, middle, friend }: { catalog: Catalog
               const t = byId.get(d.trip_id)!;
               const dt = new Date(d.date + 'T12:00:00');
               const few = d.free_label ? false : d.free <= 3;
+              const days = Math.round((dt.getTime() - new Date(new Date().toDateString()).getTime() - 12 * 3600e3) / 864e5);
+              const soon = i === 0 && days >= 0 && days <= 21 ? (days === 0 ? 'сьогодні' : days === 1 ? 'завтра' : `через ${days} ${days < 5 ? 'дні' : 'днів'}`) : null;
               return (
                 <button
                   key={d.id}
@@ -127,6 +129,11 @@ export function TripList({ catalog, onPick, middle, friend }: { catalog: Catalog
                       <span className="text-[24px] font-extrabold">{dt.getDate()}</span>
                       <span className="text-[12px] font-bold text-accent">{MON[dt.getMonth()]}</span>
                     </div>
+                    {soon && (
+                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[12px] font-extrabold text-white backdrop-blur-sm">
+                        <Clock size={12} /> {soon}
+                      </div>
+                    )}
                     <div className={`absolute right-2.5 bottom-2.5 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-extrabold shadow ${few ? 'bg-danger text-white' : 'bg-surface text-ink'}`}>
                       {few && <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-white" />}
                       {d.free_label ?? (few ? `лишилось ${d.free}` : `вільно ${d.free}`)}
@@ -375,6 +382,8 @@ export function TripStep({ trip, catalog, departures, draft, setDraft, onWaitlis
         )}
       </section>
 
+      {dep && dep.booked != null && <GroupProgress key={dep.id} catalog={catalog} dep={dep} pax={draft.pax} minPax={minPax} />}
+
       {departures.length > 0 && <ProposeDate tripId={trip.id} />}
 
       {dep && (
@@ -483,6 +492,63 @@ function KidsPicker({ trip, draft, setDraft }: { trip: Trip; draft: Draft; setDr
         </div>
       )}
     </div>
+  );
+}
+
+// Наочно: хто вже їде, де сядете ви і скільки бракує до гарантованої поїздки
+function GroupProgress({ catalog, dep, pax, minPax }: { catalog: Catalog; dep: Departure; pax: number; minPax: number }) {
+  const booked = dep.booked ?? 0;
+  const [shown, setShown] = useState(0); // місця «сідають» по одному
+  useEffect(() => {
+    if (shown >= booked) return;
+    const t = setTimeout(() => setShown((n) => n + 1), shown === 0 ? 350 : 170);
+    return () => clearTimeout(t);
+  }, [shown, booked]);
+  const takenNos = dep.taken.slice(0, shown);
+  const mine = catalog.seats.map((s) => s.no).filter((no) => !dep.taken.includes(no)).slice(-pax);
+  const withMe = booked + pax;
+  const left = Math.max(0, minPax - withMe);
+  const cap = catalog.seats.length || 8;
+  const rows = [1, 2, 3].map((r) => catalog.seats.filter((s) => s.row === r));
+  const seat = (no: number) => {
+    const isTaken = takenNos.includes(no);
+    const isMine = mine.includes(no);
+    return (
+      <span
+        key={no}
+        className={`flex h-7 flex-1 items-center justify-center rounded-lg text-[11px] font-extrabold transition-all duration-300 ${
+          isTaken ? 'seat-pop bg-ink text-bg' : isMine ? 'seat-mine bg-accent text-accent-ink' : 'bg-surface text-muted'
+        }`}
+      >
+        {isMine ? 'ви' : isTaken ? '✓' : ''}
+      </span>
+    );
+  };
+  return (
+    <section className="card fade-in flex items-center gap-4 p-4" aria-label={`Зайнято ${booked} з ${cap}`}>
+      <div className="w-[104px] shrink-0 rounded-[18px] border-2 border-line bg-surface-2 p-1.5" aria-hidden>
+        <div className="mx-4 mb-1.5 h-1 rounded-full bg-line" />
+        <div className="flex gap-1">
+          <span className="flex h-7 flex-1 items-center justify-center rounded-lg border border-dashed border-line text-[12px]">🧑‍✈️</span>
+          {rows[0].map((s) => seat(s.no))}
+        </div>
+        <div className="mt-1 flex gap-1">{rows[1].map((s) => seat(s.no))}</div>
+        <div className="mt-1 flex gap-1">{rows[2].map((s) => seat(s.no))}</div>
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="text-[15px] leading-snug font-extrabold">
+          {left > 0 ? `З вами буде ${withMe}. Ще ${left} — і їдемо!` : booked >= minPax ? 'Поїздка гарантована' : 'З вами поїздка гарантована!'}
+        </div>
+        <div className="relative mt-2.5 h-2.5 overflow-hidden rounded-full bg-line">
+          <div className="absolute inset-y-0 left-0 rounded-full bg-accent/35 transition-all duration-500" style={{ width: `${(Math.min(withMe, cap) / cap) * 100}%` }} />
+          <div className="absolute inset-y-0 left-0 rounded-full bg-accent transition-all duration-700" style={{ width: `${(Math.min(shown, cap) / cap) * 100}%` }} />
+          <div className="absolute inset-y-0 w-0.5 bg-ink/60" style={{ left: `${(minPax / cap) * 100}%` }} />
+        </div>
+        <div className="mt-1.5 text-[13px] font-semibold text-muted">
+          Уже їде {booked} з {cap} · їдемо від {minPax} людей
+        </div>
+      </div>
+    </section>
   );
 }
 
